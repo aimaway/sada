@@ -1,13 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, resolveDemoIdentity } from '../shared/context';
 import { Card, Button, StatusBadge, EmptyState } from '../shared/components';
 import { IfixMascot } from './IfixMascot';
 import {
   listVisibleRequestsForProvider, offersFromProvider, jobsForProvider,
-  notificationsFor, markNotificationRead, subscribeMarket, withdrawOffer,
-  MarketplaceRequest, ProviderOffer, AcceptedJob,
+  notificationsFor, markNotificationRead, ProviderOffer,
 } from './ifixStore';
+import { useMarketSync, withdrawOffer } from './marketApi';
+import { ProviderJobCard } from './JobCards';
+import { portalApi } from '../shared/apiClient';
+import { IS_DEMO } from '../shared/runtime';
 
 // ============================================
 // PROVIDER PORTAL — incoming requests inbox, my offers, my jobs
@@ -30,33 +33,32 @@ const URGENCY_BADGE: Record<string, [string, string]> = {
   low: ['warning', 'Planifié'],
 };
 
-const JOB_STATUS: Record<string, [string, string]> = {
-  scheduled: ['info', 'Programmé'],
-  in_progress: ['success', 'En cours'],
-  completed: ['info', 'Terminé'],
-  cancelled: ['danger', 'Annulé'],
-};
-
 export function ProviderInbox() {
   const navigate = useNavigate();
   const { user } = useApp();
   const identity = resolveDemoIdentity(user);
   const providerId = identity?.id ?? 'u_m1';
-  const [, tick] = useState(0);
   const [tab, setTab] = useState<'requests' | 'offers' | 'jobs'>('requests');
   const [toast, setToast] = useState<string | null>(null);
 
-  useEffect(() => subscribeMarket(() => tick(t => t + 1)), []);
+  const { loading, error } = useMarketSync();
+  const [approved, setApproved] = useState(true);
+  useEffect(() => {
+    if (IS_DEMO) return;
+    portalApi('/api/v1/marketplace/provider/me')
+      .then(p => setApproved(p.can_receive_requests))
+      .catch((e: any) => { if (e.status === 404) navigate('/mechanic/profile-setup', { replace: true }); });
+  }, [navigate]);
 
-  const requests = useMemo(() => listVisibleRequestsForProvider(providerId), [providerId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const myOffers = useMemo(() => offersFromProvider(providerId), [providerId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const myJobs = useMemo(() => jobsForProvider(providerId), [providerId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const notifs = useMemo(() => notificationsFor('provider', providerId).filter(n => !n.read), [providerId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requests = listVisibleRequestsForProvider(providerId);
+  const myOffers = offersFromProvider(providerId);
+  const myJobs = jobsForProvider(providerId);
+  const notifs = notificationsFor('provider', providerId).filter(n => !n.read);
 
   const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(null), 3500); };
 
-  const withdraw = (o: ProviderOffer) => {
-    const res = withdrawOffer(o.id, providerId);
+  const withdraw = async (o: ProviderOffer) => {
+    const res = await withdrawOffer(o.id, providerId);
     showToast(res.ok ? 'Offre retirée.' : res.error ?? 'Erreur');
   };
 
@@ -79,6 +81,14 @@ export function ProviderInbox() {
           <p className="text-xs text-slate-500">{identity?.full_name ?? 'Professionnel'} • nouvelles demandes filtrées par vos spécialités {notifs.length > 0 && <span className="ml-1 text-emerald-600 font-semibold">({notifs.length} notif.)</span>}</p>
         </div>
       </div>
+
+      {!approved && (
+        <Card className="p-4 border-amber-200 bg-amber-50">
+          <p className="text-sm text-amber-900"><b>Profil en cours de vérification.</b> Vous recevrez des demandes dès que notre équipe l’aura validé.</p>
+        </Card>
+      )}
+      {error && <p role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {loading && <p className="text-sm text-slate-500">Chargement…</p>}
 
       {/* Tabs */}
       <div className="flex gap-1 bg-slate-100 rounded-xl p-1">
@@ -164,18 +174,7 @@ export function ProviderInbox() {
           <EmptyState icon="🔧" title="Aucune intervention" description="Les interventions acceptées par les clients apparaîtront ici." />
         ) : (
           <div className="space-y-3">
-            {myJobs.map(j => {
-              const [sb, sl] = JOB_STATUS[j.status] ?? ['info', j.status];
-              return (
-                <Card key={j.id} className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900">Client {j.customer_id} • {j.agreed_price} MAD</p>
-                    <p className="text-xs text-slate-400 mt-0.5">Job {j.id} • créé {timeAgo(j.created_at)}</p>
-                  </div>
-                  <StatusBadge status={sb} label={sl} />
-                </Card>
-              );
-            })}
+            {myJobs.map(j => <ProviderJobCard key={j.id} job={j} />)}
           </div>
         )
       )}
@@ -184,7 +183,7 @@ export function ProviderInbox() {
         <div className="text-xs text-slate-400 flex items-center gap-2">
           <IfixMascot state="listening" size={18} />
           Les nouvelles demandes arrivent automatiquement (sondage 3 s).
-          <button className="underline" onClick={() => { notifs.forEach(n => markNotificationRead(n.id)); tick(t => t + 1); }}>Marquer comme lues</button>
+          <button className="underline" onClick={() => { notifs.forEach(n => markNotificationRead(n.id)); }}>Marquer comme lues</button>
         </div>
       )}
     </div>

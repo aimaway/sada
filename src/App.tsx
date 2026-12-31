@@ -1,9 +1,11 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './shared/context';
 import { DemoProvider } from './shared/DemoContext';
 import { ToastProvider } from './shared/notify';
 import { DemoToggle } from './components/DemoToggle';
+import { ComingSoon } from './components/ComingSoon';
+import { IS_DEMO, isRouteLive } from './shared/runtime';
 
 // ─── Code-splitting helpers (React.lazy + named-export interop) ───
 // Every screen is loaded on demand: the initial bundle only contains the
@@ -176,7 +178,19 @@ function ProtectedRoute({ children, role }: { children: React.ReactNode; role: s
   return <>{children}</>;
 }
 
+// Écrans qui ont déjà un équivalent branché sur l'API.
+const LIVE_REDIRECTS: Record<string, string> = {
+  '/mechanic/home': '/mechanic/inbox', '/mechanic/dashboard': '/mechanic/inbox',
+  '/mechanic/jobs': '/mechanic/inbox', '/customer/requests': '/customer/offers', '/customer/home': '/customer/offers',
+  '/customer/explain-problem': '/customer/new-request',
+};
+
 function AppRoutes() {
+  const { pathname } = useLocation();
+  if (!isRouteLive(pathname)) {
+    const to = LIVE_REDIRECTS[pathname];
+    return to ? <Navigate to={to} replace /> : <ComingSoon />;
+  }
   return (
     <Routes>
       {/* Landing */}
@@ -579,7 +593,7 @@ export default function App() {
         <DemoProvider>
           <AppProvider>
             <AppRoutes />
-            <DemoToggle />
+            {IS_DEMO && <DemoToggle />}
           </AppProvider>
         </DemoProvider>
       </ToastProvider>

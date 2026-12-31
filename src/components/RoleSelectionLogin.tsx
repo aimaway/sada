@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
+import { IS_DEMO, isRouteLive } from '../shared/runtime';
 import { ArrowLeft, Smartphone, Download, CheckCircle } from 'lucide-react';
 
 export const RoleSelectionLogin: React.FC = () => {
@@ -50,13 +51,13 @@ export const RoleSelectionLogin: React.FC = () => {
       color: 'from-slate-600 to-slate-700',
       route: '/admin/login',
     },
-  ];
+  ].filter((r) => IS_DEMO || (r.id !== 'admin' && isRouteLive(r.route)));
 
   const handleRoleSelect = (roleId: string) => {
     setSelectedRole(roleId);
     
     // Si c'est un client, montrer le message de téléchargement d'app
-    if (roleId === 'customer') {
+    if (roleId === 'customer' && IS_DEMO) {
       setShowAppDownload(true);
     } else {
       // Pour les autres rôles, redirection directe
@@ -133,9 +134,9 @@ export const RoleSelectionLogin: React.FC = () => {
                   <ul className="text-sm text-slate-700 space-y-1">
                     <li>✓ <strong>Client :</strong> Demander des réparations, suivre les interventions, gérer vos documents</li>
                     <li>✓ <strong>Mécanicien :</strong> Recevoir des demandes, gérer votre profil, voir vos gains</li>
-                    <li>✓ <strong>Vendeur :</strong> Gérer votre boutique, produits, partenariats</li>
+                    {IS_DEMO && <><li>✓ <strong>Vendeur :</strong> Gérer votre boutique, produits, partenariats</li>
                     <li>✓ <strong>Tuner :</strong> Proposer des préparations Stage 1-3</li>
-                    <li>✓ <strong>Admin :</strong> Gérer la plateforme et les utilisateurs</li>
+                    <li>✓ <strong>Admin :</strong> Gérer la plateforme et les utilisateurs</li></>}
                   </ul>
                 </div>
               </div>

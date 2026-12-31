@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, type Dispatch, type SetStateAction, type ReactNode } from 'react';
 
+import { IS_DEMO } from './runtime';
+import { SESSION_EXPIRED, getPortalSession, setPortalSession } from './apiClient';
+
 // Session persistence: the auth context used to live only in SPA memory, so any
 // page refresh (or returning to the PWA) silently logged the user out and sent
 // them back to the landing page. The session is now mirrored to localStorage
@@ -11,6 +14,8 @@ function readPersistedUser(): User | null {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const u = JSON.parse(raw);
+    // Hors démo, une session sans jeton (ancienne session fictive) ne vaut rien.
+    if (!IS_DEMO && u?.role !== 'admin' && !getPortalSession()) return null;
     if (u && typeof u.id === 'string' && typeof u.role === 'string') return u as User;
     return null;
   } catch {
@@ -78,9 +83,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    setPortalSession(null);
+    try { localStorage.removeItem('tombily_admin_session'); } catch { /* stockage indisponible */ }
     setUser(null);
     setMechanicProfile(null);
   }, [setUser]);
+
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED, logout);
+    return () => window.removeEventListener(SESSION_EXPIRED, logout);
+  }, [logout]);
 
   // Log out cleanly if the session is cleared/changed from another tab.
   useEffect(() => {
@@ -125,7 +137,7 @@ export function useApp() {
 import { mockUsers } from './unifiedMockData';
 
 export function resolveDemoIdentity(user: User | null): User | null {
-  if (!user) return null;
+  if (!user || !IS_DEMO) return user;
   if (user.role === 'customer') {
     const known = (mockUsers as any).customers?.find((c: any) => c.id === user.id);
     if (known) return { ...user, full_name: known.full_name };

@@ -12,6 +12,7 @@
 // (r1/o1/u_m1...) and demo users stay in the reserved +2126000000XX range.
 
 import { loadState, saveState } from '../shared/portalStore';
+import { IS_DEMO } from '../shared/runtime';
 import { mockUsers, mockRequests, mockOffers as unifiedMockOffers, mockCategories } from '../shared/unifiedMockData';
 
 export type RequestStatus = 'open' | 'offered' | 'accepted' | 'cancelled' | 'expired' | 'completed';
@@ -61,6 +62,8 @@ export interface ProviderOffer {
   created_at: string;
 }
 
+export interface JobContact { name: string; phone: string; address?: string | null }
+
 export interface AcceptedJob {
   id: string;
   request_id: string;
@@ -70,6 +73,11 @@ export interface AcceptedJob {
   agreed_price: number;
   status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
   created_at: string;
+  // Renseignés par l'API uniquement
+  contact?: JobContact;
+  reviewed?: boolean;
+  description?: string;
+  vehicle_summary?: string;
 }
 
 export interface PortalNotification {
@@ -257,6 +265,7 @@ let cache: MarketState | null = null;
 
 export function marketState(): MarketState {
   if (cache) return cache;
+  if (!IS_DEMO) return (cache = { requests: [], offers: [], jobs: [], notifications: [] });
   const requests = loadState<MarketplaceRequest[]>(K_REQUESTS, []);
   const offers = loadState<ProviderOffer[]>(K_OFFERS, []);
   const jobs = loadState<AcceptedJob[]>(K_JOBS, []);
@@ -268,6 +277,12 @@ export function marketState(): MarketState {
     cache = { requests, offers, jobs, notifications: notifs };
   }
   return cache;
+}
+
+/** Remplace l'état par celui de l'API (jamais écrit dans localStorage). */
+export function replaceMarket(s: MarketState) {
+  cache = s;
+  listeners.forEach(l => l());
 }
 
 function persist(s: MarketState) {
@@ -543,7 +558,7 @@ function notifyListeners() {
   listeners.forEach(l => l());
 }
 
-if (typeof window !== 'undefined') {
+if (IS_DEMO && typeof window !== 'undefined') {
   // Cross-tab updates
   window.addEventListener('storage', e => {
     if ([K_REQUESTS, K_OFFERS, K_JOBS, K_NOTIFS].includes(String(e.key))) {

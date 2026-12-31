@@ -1,7 +1,7 @@
 // Client API partagé pour les portails TomoBily (customer/mécanicien…).
 // Réutilise le même schéma de session que src/admin/apiClient.ts mais avec une
 // clé localStorage distincte alimentée par l'écran de connexion.
-const API_BASE = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000';
+import { API_BASE, IS_DEMO } from './runtime';
 
 export interface PortalSession {
   token: string;
@@ -9,6 +9,7 @@ export interface PortalSession {
 }
 
 const KEY = 'tomobily_session';
+export const SESSION_EXPIRED = 'tomobily:session-expired';
 
 export function getPortalSession(): PortalSession | null {
   try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; }
@@ -18,12 +19,12 @@ export function setPortalSession(s: PortalSession | null) {
 }
 
 /**
- * portalApi with an offline mock fallback.
+ * portalApi. En démo uniquement, repli sur des données fictives :
  * - Network failure / 404 / 5xx → realistic demo data (shared/demoFallback).
  * - 401/403 still throws (auth must stay honest).
  */
-export async function portalApi<T = any>(path: string, opts: { method?: string; body?: any } = {}): Promise<T> {
-  const s = getPortalSession();
+export async function portalApi<T = any>(path: string, opts: { method?: string; body?: any; token?: string } = {}): Promise<T> {
+  const token = opts.token ?? getPortalSession()?.token;
   let res: Response | null = null;
   let networkError: any = null;
   try {
@@ -31,7 +32,7 @@ export async function portalApi<T = any>(path: string, opts: { method?: string; 
       method: opts.method || 'GET',
       headers: {
         'Content-Type': 'application/json',
-        ...(s ? { Authorization: `Bearer ${s.token}` } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
@@ -40,12 +41,13 @@ export async function portalApi<T = any>(path: string, opts: { method?: string; 
   }
 
   if (networkError || !res) {
+    if (!IS_DEMO) throw new Error('Connexion au serveur impossible. Vérifiez votre réseau puis réessayez.');
     const { resolveWithFallback, setLastDataSource } = await import('./demoFallback');
     setLastDataSource('mock');
     return resolveWithFallback<T>(path, opts);
   }
 
-  if (res.status === 404 || res.status >= 500) {
+  if (IS_DEMO && (res.status === 404 || res.status >= 500)) {
     // endpoint missing on this server build → serve demo data instead of a dead screen
     const { resolveWithFallback, setLastDataSource } = await import('./demoFallback');
     setLastDataSource('mock');
@@ -53,8 +55,10 @@ export async function portalApi<T = any>(path: string, opts: { method?: string; 
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !IS_DEMO && !opts.token && token) window.dispatchEvent(new Event(SESSION_EXPIRED));
     let detail: any = `Erreur ${res.status}`;
-    try { const j = await res.json(); detail = (typeof j.detail === 'string' || (j.detail && typeof j.detail === 'object')) ? j.detail : detail; } catch {}
+    try { const j = await res.json(); detail = (typeof j.detail === 'string' || (j.detail && typeof j.detail === 'object' && !Array.isArray(j.detail))) ? j.detail
+      : Array.isArray(j.detail) ? 'Certaines informations sont invalides.' : detail; } catch {}
     const e: any = new Error(typeof detail === 'string' ? detail : (detail?.message || 'Requête refusée'));
     e.detail = detail; e.status = res.status;
     throw e;

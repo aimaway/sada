@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../shared/context';
+import { IS_DEMO, isRouteLive } from '../shared/runtime';
 import {
   Wrench,
   Package,
@@ -371,7 +372,7 @@ export default function LandingPage() {
     { label: 'Produits', to: '/login' },
     { label: 'Professionnels', section: 'profils' },
     { label: 'À propos', to: '/about' },
-  ];
+  ].filter((l) => IS_DEMO || !['IFIX AI', 'Tarifs', 'Produits'].includes(l.label));
 
   return (
     <div className="lp-page min-h-screen" id="top">
@@ -570,6 +571,8 @@ export default function LandingPage() {
       </section>
 
       {/* ================================= IFIX AI ================================ */}
+      {/* Masqué hors démo : pas encore ouvert */}
+      {IS_DEMO && (
       <section id="ifix" className="lp-section lp-ifix" aria-labelledby="lp-ifix-title">
         <div className="lp-container">
           <div className="lp-ifix-hero">
@@ -654,8 +657,11 @@ export default function LandingPage() {
           </p>
         </div>
       </section>
+      )}
 
       {/* ================================= PRICING ================================ */}
+      {/* Masqué hors démo : pas encore ouvert */}
+      {IS_DEMO && (
       <section id="tarifs" className="lp-section bg-white" aria-labelledby="lp-pricing-title">
         <div className="lp-container">
           <div className="text-center mb-12 md:mb-14">
@@ -723,6 +729,7 @@ export default function LandingPage() {
           </p>
         </div>
       </section>
+      )}
 
       {/* =============================== MOBILE APP =============================== */}
       <section className="lp-section lp-app" aria-labelledby="lp-app-title">
@@ -914,10 +921,10 @@ export default function LandingPage() {
                   <Link to="/mechanic/login">Mécaniciens</Link>
                 </li>
                 <li>
-                  <Link to="/seller/login">Vendeurs de pièces</Link>
+                  {isRouteLive("/seller/login") && <Link to="/seller/login">Vendeurs de pièces</Link>}
                 </li>
                 <li>
-                  <Link to="/tuner/register">Préparateurs & Tuners</Link>
+                  {isRouteLive("/tuner/register") && <Link to="/tuner/register">Préparateurs & Tuners</Link>}
                 </li>
                 <li>
                   <Link to="/contact">Entreprises & Flottes</Link>

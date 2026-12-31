@@ -1,6 +1,6 @@
 // Client API minimal pour le portail Admin (backend FastAPI).
 // Base : VITE_API_URL (défaut http://localhost:8000).
-const API_BASE = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000';
+import { API_BASE, IS_DEMO } from '../shared/runtime';
 
 export interface Session { token: string; user: { id: string; full_name: string; role: string } }
 
@@ -35,7 +35,9 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     networkError = e; // backend indisponible → bascule sur les données de démo
   }
 
-  if (networkError || !res || res.status === 404 || res.status >= 500) {
+  if (!IS_DEMO && (networkError || !res)) throw new Error('Connexion au serveur impossible.');
+
+  if (!res || (IS_DEMO && (res.status === 404 || res.status >= 500))) {
     const { resolveWithFallback, setLastDataSource } = await import('../shared/demoFallback');
     setLastDataSource('mock');
     return resolveWithFallback<T>(path, opts);
@@ -65,21 +67,38 @@ export async function adminLogin(phone: string, password: string): Promise<Sessi
   };
   let res: Response | null = null;
   try {
-    res = await fetch(`${API_BASE}/api/v1/auth/login?phone=${encodeURIComponent(phone)}&password=${encodeURIComponent(password)}`, { method: 'POST' });
+    res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, password }),
+    });
   } catch {
     // Backend éteint → en mode démo on laisse entrer avec une session locale.
-    if ((import.meta as any).env?.DEMO_MODE !== false && (!phone || !password || phone.startsWith('+212'))) {
+    if (IS_DEMO && (!phone || !password || phone.startsWith('+212'))) {
       return demoSession();
     }
     throw new Error('Identifiants invalides ou serveur indisponible');
   }
   if (!res.ok) {
-    if (res.status === 404 || res.status >= 500) return demoSession();
+    if (IS_DEMO && (res.status === 404 || res.status >= 500)) return demoSession();
+    if (res.status === 429) throw new Error('Trop de tentatives. Réessayez dans 15 minutes.');
     throw new Error('Identifiants invalides ou serveur indisponible');
   }
   const data = await res.json();
   if (data.user.role !== 'admin') throw new Error('Ce compte n’a pas le rôle admin');
-  const sess: Session = { token: data.access_token, user: data.user };
+  let token: string = data.access_token;
+  if (data.requires_2fa) {
+    if (data.method === 'sms') {
+      await fetch(`${API_BASE}/api/v1/auth/2fa/sms/send-login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}',
+      });
+    }
+    const code = window.prompt('Code de double authentification');
+    const r2 = await fetch(`${API_BASE}/api/v1/auth/2fa/challenge`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: code ?? '' }),
+    });
+    if (!r2.ok) throw new Error('Code de double authentification refusé');
+    token = (await r2.json()).access_token;
+  }
+  const sess: Session = { token, user: data.user };
   setSession(sess);
   return sess;
 }
