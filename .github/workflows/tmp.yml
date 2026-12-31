@@ -1,0 +1,20 @@
+name: tmp
+on: { push: { branches: [tmp-verrou-npm] } }
+permissions: { contents: read }
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: always()
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 git /repo --redact -v --no-banner --no-color --config /repo/.gitleaks.toml || true
+      - run: |
+          npm uninstall --package-lock-only @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities canvas-confetti date-fns framer-motion uuid @types/uuid @types/canvas-confetti
+          npm audit fix --package-lock-only || true
+          npm audit || true
+          mkdir out && cp package.json package-lock.json out/
+      - uses: actions/upload-artifact@v4
+        with: { name: verrou, path: out, retention-days: 1 }
