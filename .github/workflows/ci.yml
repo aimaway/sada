@@ -67,9 +67,54 @@ jobs:
         if: always()
         with:
           python-version: "3.12"
+      # PYSEC-2025-183 (PyJWT) : sans correctif, contestee ; concerne les cles courtes,
+      # que settings.py refuse deja en production.
       - name: Dependances de l'API
         if: always()
-        run: pip install -q pip-audit && pip-audit -r backend/requirements.txt
+        run: pip install -q pip-audit && pip-audit --ignore-vuln PYSEC-2025-183 -r backend/requirements.txt
+
+  parcours:
+    runs-on: ubuntu-latest
+    env:
+      BROWSER_CHANNEL: chrome
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: "backend/requirements*.txt" }
+      - run: npm ci && pip install -q -r backend/requirements.txt
+      - name: Ecrans de demonstration
+        run: |
+          VITE_DEMO_MODE=true npm run build
+          npx vite preview --port 4173 & sleep 4
+          node scripts/verify-routes.mjs
+          kill %1
+      - name: Parcours complet, front et API reels
+        env:
+          DATABASE_URL: sqlite:////tmp/e2e.db
+          SECRET_KEY: cle-reservee-aux-tests-automatises
+          DEMO_MODE: "true"
+          ADMIN_PHONE: "+212613999999"
+          ADMIN_PASSWORD: motdepasse-de-la-ci
+        run: |
+          npm run build
+          cd backend
+          python - <<'PY'
+          import os
+          from app.main import get_password_hash
+          from app.database import SessionLocal
+          from app.models import User, UserRole
+          db = SessionLocal()
+          db.add(User(phone=os.environ["ADMIN_PHONE"], full_name="Admin CI", role=UserRole.ADMIN,
+                      status="active", password_hash=get_password_hash(os.environ["ADMIN_PASSWORD"])))
+          db.commit()
+          PY
+          uvicorn app.main:app --port 8000 --log-level warning &
+          cd .. && npx vite preview --port 4173 &
+          sleep 6
+          node scripts/e2e.mjs
 
   image:
     runs-on: ubuntu-latest

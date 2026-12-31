@@ -149,11 +149,6 @@ class DisableBody(BaseModel):
     password: Optional[str] = None  # re-authentification par mot de passe
 
 
-class SendLoginBody(BaseModel):
-    """Corps vide accepte pour /sms/send-login (le token partiel porte l'identite)."""
-    pass
-
-
 # ---------- Statut ----------
 
 @router.get("/status")
@@ -218,7 +213,6 @@ def resend_sms(user: User = Depends(get_current_user), db: Session = Depends(get
 
 @router.post("/sms/send-login")
 def send_login_code(
-    body: SendLoginBody,
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(_partial_security),
     db: Session = Depends(get_db),

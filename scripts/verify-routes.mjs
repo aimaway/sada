@@ -39,7 +39,7 @@ async function login(page, role) {
     await page.waitForURL(/\/tuner\//, { timeout: 8000 });
   } else if (role === 'admin') {
     await page.goto(`${BASE}/admin/login`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: /Connexion Admin/i }).first().click();
+    await page.getByRole('button', { name: /Se connecter/i }).first().click();
     await page.waitForURL(/\/admin\//, { timeout: 8000 });
   }
 }
@@ -52,7 +52,8 @@ function concretePath(p) {
 }
 
 const results = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
+fs.mkdirSync('shots', { recursive: true });
 
 for (const vp of VIEWPORTS) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
@@ -94,3 +95,7 @@ fs.writeFileSync('scripts/verify-results.json', JSON.stringify(results, null, 2)
 const fails = results.filter((x) => !x.ok);
 console.log(`Checked ${results.length} route x viewport combos. PASS: ${results.length - fails.length}, FAIL: ${fails.length}`);
 for (const f of fails) console.log('FAIL', f.vp, f.path, f.error || `overflow=${f.overflowPx}px err=${(f.consoleErrors || []).join('|').slice(0, 120)}`);
+
+// Le débordement horizontal est signalé ; seul un écran vide ou planté fait échouer la commande.
+const broken = fails.filter((f) => f.error || !(f.overflowPx > 2) || (f.consoleErrors || []).some((e) => /Minified React error|Uncaught/.test(e)));
+process.exit(broken.length ? 1 : 0);

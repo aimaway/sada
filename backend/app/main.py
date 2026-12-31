@@ -212,16 +212,19 @@ def _session_user(u: User) -> dict:
     return {"id": u.id, "phone": u.phone, "full_name": u.full_name, "role": u.role}
 
 
+def _pending_user(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security),
+                  db: Session = Depends(get_db)) -> User:
+    return twofa.partial_user(request, credentials, db)
+
+
 @app.post("/api/v1/auth/2fa/challenge")
 def two_fa_challenge(body: ChallengeBody, request: Request, response: Response,
-                     credentials: HTTPAuthorizationCredentials = Depends(security),
-                     db: Session = Depends(get_db)):
+                     user: User = Depends(_pending_user), db: Session = Depends(get_db)):
     """Second facteur : echange la session partielle contre une session complete."""
-    from app.api.twofa import consume_sms_code, partial_user
+    from app.api.twofa import consume_sms_code
     from app.models import UserTotpSecret
     from app.security import decrypt_secret, verify_totp
 
-    user = partial_user(request, credentials, db)
     if user.twofa_method not in ("sms", "totp"):
         raise HTTPException(status_code=400, detail="2FA non active sur ce compte")
     hit(f"2fa:{user.id}", 10, 900)
