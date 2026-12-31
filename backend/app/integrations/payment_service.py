@@ -4,6 +4,7 @@ Service d'intégration pour les paiements (CMI, Orange Money, inwi Money)
 from typing import Optional, Dict
 import requests
 import logging
+from datetime import datetime
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,7 @@ class CMIClient:
         try:
             # TODO: Implémenter la vérification réelle
             logger.info(f"Verifying CMI payment: {payment_id}")
-            return True  # Simulation
+            return False  # non branche : jamais de faux succes
             
         except Exception as e:
             logger.error(f"Error verifying CMI payment: {e}")
@@ -154,7 +155,7 @@ class OrangeMoneyClient:
         """Vérifier un paiement Orange Money"""
         try:
             logger.info(f"Verifying Orange Money payment: {payment_id}")
-            return True  # Simulation
+            return False  # non branche : jamais de faux succes
         except Exception as e:
             logger.error(f"Error verifying Orange Money payment: {e}")
             return False
@@ -193,7 +194,7 @@ class InwiMoneyClient:
         """Vérifier un paiement inwi Money"""
         try:
             logger.info(f"Verifying inwi Money payment: {payment_id}")
-            return True  # Simulation
+            return False  # non branche : jamais de faux succes
         except Exception as e:
             logger.error(f"Error verifying inwi Money payment: {e}")
             return False

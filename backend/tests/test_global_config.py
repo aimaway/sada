@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.database import Base, get_db
+from app.api.global_config import require_admin
 from app.models.global_config import Country, City, VehicleType, UserSegment, FeatureFlag
 
 # Test database
@@ -32,7 +33,9 @@ client = TestClient(app)
 def setup_database():
     """Create tables before each test and drop after"""
     Base.metadata.create_all(bind=engine)
+    app.dependency_overrides[require_admin] = lambda: None  # l'acces admin est teste dans test_parcours.py
     yield
+    app.dependency_overrides.pop(require_admin, None)
     Base.metadata.drop_all(bind=engine)
 
 

@@ -157,6 +157,9 @@ class Order(Base):
     customer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     seller_id = Column(Integer, ForeignKey("provider_profiles.id"), nullable=False)
     
+    # Cle d'idempotence (anti double soumission)
+    extra_idempotency_key = Column(String(80), unique=True, index=True, nullable=True)
+    
     # Status
     status = Column(SQLEnum(OrderStatus), default=OrderStatus.PENDING)
     payment_status = Column(SQLEnum(PaymentStatus), default=PaymentStatus.PENDING)

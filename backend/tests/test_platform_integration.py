@@ -176,7 +176,7 @@ def test_sms_2fa_enroll_verify_enforce_disable(db_session):
     assert fresh.twofa_method == "sms" and fresh.phone_verified is True
 
     # LOGIN applique le second facteur : jeton partiel inutilisable
-    r = client.post("/api/v1/auth/login", params={"phone": "0600000010", "password": "secret123"})
+    r = client.post("/api/v1/auth/login", json={"phone": "0600000010", "password": "secret123"})
     assert r.status_code == 200
     d = r.json()
     assert d["requires_2fa"] is True and d["method"] == "sms"
@@ -208,7 +208,7 @@ def test_sms_2fa_enroll_verify_enforce_disable(db_session):
     fresh = db_session.query(User).filter(User.id == u.id).first()
     assert fresh.twofa_method is None
     # login normal sans 2FA desormais
-    r = client.post("/api/v1/auth/login", params={"phone": "0600000010", "password": "secret123"})
+    r = client.post("/api/v1/auth/login", json={"phone": "0600000010", "password": "secret123"})
     assert r.json()["requires_2fa"] is False
 
 
@@ -268,7 +268,7 @@ def test_totp_full_lifecycle(db_session):
     assert secret not in str(prof)
 
     # enrollment non confirme : le login ne doit PAS encore exiger le TOTP
-    r = client.post("/api/v1/auth/login", params={"phone": "0600000020", "password": "secret123"})
+    r = client.post("/api/v1/auth/login", json={"phone": "0600000020", "password": "secret123"})
     assert r.json()["requires_2fa"] is False
 
     # mauvais code -> refuse, reste pending
@@ -286,7 +286,7 @@ def test_totp_full_lifecycle(db_session):
     assert r.status_code == 400
 
     # login => second facteur TOTP exige
-    r = client.post("/api/v1/auth/login", params={"phone": "0600000020", "password": "secret123"})
+    r = client.post("/api/v1/auth/login", json={"phone": "0600000020", "password": "secret123"})
     d = r.json()
     assert d["requires_2fa"] is True and d["method"] == "totp"
     partial = d["access_token"]
@@ -313,9 +313,9 @@ def test_password_change_real(db_session):
     r = client.post("/api/v1/auth/2fa/password", headers=auth(tok_for(u)),
                     json={"current_password": "oldpass123", "new_password": "newpass456"})
     assert r.status_code == 200
-    ok = client.post("/api/v1/auth/login", params={"phone": "0600000030", "password": "newpass456"})
+    ok = client.post("/api/v1/auth/login", json={"phone": "0600000030", "password": "newpass456"})
     assert ok.status_code == 200
-    bad = client.post("/api/v1/auth/login", params={"phone": "0600000030", "password": "oldpass123"})
+    bad = client.post("/api/v1/auth/login", json={"phone": "0600000030", "password": "oldpass123"})
     assert bad.status_code == 401
 
 

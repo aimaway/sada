@@ -189,7 +189,7 @@ class TestAdminUsersCRUD:
         r = client.put(f"/api/v1/admin/users/{cid}/reset-password", headers=h,
                        json={"password": "nouveauPass1"})
         assert r.status_code == 200
-        login = client.post("/api/v1/auth/login", params={"phone": "+212600000002", "password": "nouveauPass1"})
+        login = client.post("/api/v1/auth/login", json={"phone": "+212600000002", "password": "nouveauPass1"})
         assert login.status_code == 200
 
     def test_delete_removes_provider_profile(self, client, seeded, db):

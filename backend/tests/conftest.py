@@ -1,5 +1,13 @@
 """Fixtures partagees pour les tests marketplace / IFIX AI."""
+import os
+
+# A definir avant tout import de l'application.
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+os.environ.setdefault("SECRET_KEY", "cle-reservee-aux-tests-automatises")
+os.environ.setdefault("DEMO_MODE", "true")
+
 import pytest
+from app.core import rate_limit
 from app.main import create_access_token
 
 
@@ -16,6 +24,7 @@ def _isolate_db_override(request):
     override = getattr(module, "override_get_db", None)
     if override is not None:
         app.dependency_overrides[get_db] = override
+    rate_limit.reset()
     yield
 
 

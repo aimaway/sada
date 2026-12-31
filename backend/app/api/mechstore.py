@@ -254,12 +254,10 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
 
     # Idempotence : retry sur la meme cle -> meme commande
     if body.idempotency_key:
-        from sqlalchemy import text as _t
-        existing = db.execute(_t(
-            "SELECT id FROM orders WHERE extra_idempotency_key = :k AND customer_id = :u",
-            {"k": body.idempotency_key, "u": user.id})).fetchone() if _has_idem_col(db) else None
+        existing = db.query(Order).filter(Order.extra_idempotency_key == body.idempotency_key,
+                                          Order.customer_id == user.id).first()
         if existing:
-            return {"ok": True, "order_id": existing[0], "replayed": True}
+            return {"ok": True, "order_id": existing.id, "replayed": True}
 
     lines, subtotal, errors = _price_lines(body, db)
     if errors:
@@ -352,15 +350,6 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
         "payment_simulated": True,
         "note": "Commande créée. Paiement NON effectué : la finalisation dépend du moyen de paiement (simulé en démo).",
     }
-
-
-def _has_idem_col(db: Session) -> bool:
-    from sqlalchemy import text as _t
-    try:
-        cols = {r[1] for r in db.execute(_t("PRAGMA table_info(orders)"))}
-        return "extra_idempotency_key" in cols
-    except Exception:
-        return False
 
 
 def ensure_store_columns(db: Session):

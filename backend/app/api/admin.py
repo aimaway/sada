@@ -246,7 +246,7 @@ def create_user(
     phone = (payload.get("phone") or "").strip()
     full_name = (payload.get("full_name") or "").strip()
     role = payload.get("role", "customer")
-    password = payload.get("password") or "changeme123"
+    password = payload.get("password") or ""
     if not phone or not full_name:
         raise HTTPException(400, "phone et full_name sont requis")
     try:
@@ -255,6 +255,8 @@ def create_user(
         raise HTTPException(400, f"Rôle inconnu: {role}")
     if db.query(User).filter(User.phone == phone).first():
         raise HTTPException(409, "Un compte existe déjà avec ce téléphone")
+    if len(password) < 8:
+        raise HTTPException(400, "Mot de passe requis (8 caractères minimum)")
 
     user = User(
         phone=phone,

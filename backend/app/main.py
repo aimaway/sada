@@ -2,11 +2,11 @@
 Application FastAPI principale pour TomoBily
 """
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Literal, Optional
 from datetime import datetime, timedelta
 import jwt
 from passlib.context import CryptContext
@@ -14,7 +14,7 @@ from passlib.context import CryptContext
 from app.config import settings
 from app.database import get_db, engine
 from app.models import User, UserRole, ProviderProfile, Job, JobStatus, ServiceRequest, Plan, Subscription
-from app.websocket.manager import ConnectionManager
+from app.core.rate_limit import client_ip, hit
 
 # Import seller and tuner routers
 from app.api import seller, tuner
@@ -23,11 +23,12 @@ from app.api import marketplace, ifix_ai
 # Import admin router (contrôle total des comptes)
 from app.api import admin as _admin
 # Import 2FA, partnerships et boutique mécanicien
-from app.api import twofa, partnerships, mechstore, customer_dashboard
+from app.api import twofa, partnerships, mechstore, customer_dashboard, otp_auth
 
-# Create tables
+# En production, le schema est gere par Alembic (alembic upgrade head).
 from app.database import Base
-Base.metadata.create_all(bind=engine)
+if not settings.is_production:
+    Base.metadata.create_all(bind=engine)
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -35,16 +36,14 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 # Security
 security = HTTPBearer(auto_error=False)
 
-# WebSocket manager
-ws_manager = ConnectionManager()
-
 # FastAPI app
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="API backend pour la plateforme TomoBily",
-    docs_url="/docs",
-    redoc_url="/redoc"
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
 
 # CORS
@@ -60,8 +59,10 @@ app.add_middleware(
 # ============ Utility Functions ============
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Vérifier un mot de passe"""
-    return pwd_context.verify(plain_password, hashed_password)
+    """Vérifier un mot de passe (faux si le compte n'en a pas : connexion SMS)."""
+    if not hashed_password or not hashed_password.startswith("$2"):
+        return False
+    return pwd_context.verify(plain_password.encode("utf-8")[:72].decode("utf-8", errors="ignore"), hashed_password)
 
 
 def get_password_hash(password: str) -> str:
@@ -167,15 +168,31 @@ def rebind_user(db: Session, current_user: User) -> User:
 
 # ============ Authentication Endpoints ============
 
+class RegisterBody(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=255)
+    # "admin" est volontairement absent : voir app/scripts/create_admin.py
+    role: Literal["customer", "mechanic", "seller", "tuner"] = "customer"
+
+
+class LoginBody(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+    password: str = Field(min_length=1, max_length=128)
+
+
 @app.post("/api/v1/auth/register", status_code=status.HTTP_201_CREATED)
-def register(
-    phone: str,
-    password: str,
-    full_name: str,
-    role: UserRole = UserRole.CUSTOMER,
-    db: Session = Depends(get_db)
-):
-    """Inscription d'un nouvel utilisateur"""
+def register(body: RegisterBody, request: Request, db: Session = Depends(get_db)):
+    """Inscription par mot de passe (hors production).
+
+    En production, le numero doit etre prouve par SMS (/auth/otp) : sinon
+    n'importe qui pourrait reserver le numero d'une autre personne.
+    """
+    if settings.is_production:
+        raise HTTPException(status_code=403, detail="Inscription par SMS uniquement.")
+    hit(f"register:{client_ip(request)}", 30, 3600)
+    phone, password, full_name = body.phone, body.password, body.full_name
+    role = UserRole(body.role)
     # Vérifier si le téléphone existe déjà
     existing_user = db.query(User).filter(User.phone == phone).first()
     if existing_user:
@@ -212,19 +229,16 @@ def register(
 
 
 @app.post("/api/v1/auth/login")
-def login(
-    phone: str,
-    password: str,
-    db: Session = Depends(get_db)
-):
+def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
     """Connexion d'un utilisateur.
 
     Si la 2FA est active sur le compte, ne delivre qu'un jeton partiel
     (stage="2fa") inutilisable sur les routes protegees ; le client doit
     appeler POST /api/v1/auth/2fa/challenge avec le code SMS ou TOTP.
     """
-    user = db.query(User).filter(User.phone == phone).first()
-    if not user or not verify_password(password, user.password_hash):
+    hit(f"login:{client_ip(request)}:{body.phone}", 10, 900)
+    user = db.query(User).filter(User.phone == body.phone).first()
+    if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Numéro de téléphone ou mot de passe incorrect"
@@ -303,6 +317,7 @@ def two_fa_challenge(
     if user.twofa_method not in ("sms", "totp"):
         raise HTTPException(status_code=400, detail="2FA non active sur ce compte")
 
+    hit(f"2fa:{user.id}", 10, 900)
     code = str(body.get("code") or "").strip()
     if not code:
         raise HTTPException(status_code=400, detail="Code requis")
@@ -524,6 +539,8 @@ def create_provider_profile(
     db: Session = Depends(get_db)
 ):
     """Créer un profil provider"""
+    if current_user.role not in ("mechanic", "tuner", "seller") or type != current_user.role.value:
+        raise HTTPException(status_code=403, detail="Le type de profil ne correspond pas à votre compte")
     # Vérifier si l'utilisateur a déjà un profil provider
     existing = db.query(ProviderProfile).filter(ProviderProfile.user_id == current_user.id).first()
     if existing:
@@ -634,6 +651,16 @@ def get_job_details(
     }
 
 
+# COMPLETED passe uniquement par /close, qui calcule la commission.
+JOB_TRANSITIONS = {
+    JobStatus.PENDING: {JobStatus.ACCEPTED, JobStatus.ON_THE_WAY, JobStatus.IN_PROGRESS, JobStatus.CANCELLED},
+    JobStatus.ACCEPTED: {JobStatus.ON_THE_WAY, JobStatus.IN_PROGRESS, JobStatus.CANCELLED},
+    JobStatus.ON_THE_WAY: {JobStatus.ARRIVED, JobStatus.IN_PROGRESS, JobStatus.CANCELLED},
+    JobStatus.ARRIVED: {JobStatus.DIAGNOSING, JobStatus.IN_PROGRESS, JobStatus.CANCELLED},
+    JobStatus.DIAGNOSING: {JobStatus.IN_PROGRESS, JobStatus.CANCELLED},
+}
+
+
 @app.put("/api/v1/jobs/{job_id}/status")
 def update_job_status(
     job_id: int,
@@ -656,6 +683,9 @@ def update_job_status(
             detail="Seul le provider peut mettre à jour le statut"
         )
     
+    allowed = JOB_TRANSITIONS.get(job.status, set())
+    if new_status not in allowed:
+        raise HTTPException(status_code=409, detail="Changement de statut non autorisé")
     job.status = new_status
     
     # Mettre à jour les timestamps selon le statut
@@ -664,13 +694,9 @@ def update_job_status(
         job.auto_close_deadline = datetime.utcnow() + timedelta(hours=settings.AUTO_CLOSE_HOURS)
     elif new_status == JobStatus.IN_PROGRESS:
         job.started_at = datetime.utcnow()
-    elif new_status == JobStatus.COMPLETED:
-        job.completed_at = datetime.utcnow()
+        job.auto_close_deadline = datetime.utcnow() + timedelta(hours=settings.AUTO_CLOSE_HOURS)
     
     db.commit()
-    
-    # Envoyer notification WebSocket au client
-    # await ws_manager.send_to_user(job.customer_id, {"type": "job_status_updated", "job_id": job_id, "status": new_status})
     
     return {"message": "Statut mis à jour avec succès"}
 
@@ -699,6 +725,11 @@ def close_job(
             detail="Seul le provider peut clôturer le job"
         )
     
+    if job.status in (JobStatus.COMPLETED, JobStatus.AUTO_CLOSED, JobStatus.CANCELLED, JobStatus.DISPUTED):
+        raise HTTPException(status_code=409, detail="Cette intervention est déjà clôturée")
+    if final_amount < 0 or final_amount > 2_000_000:
+        raise HTTPException(status_code=422, detail="Montant final invalide")
+
     job.status = JobStatus.COMPLETED
     job.completed_at = datetime.utcnow()
     job.final_amount = final_amount
@@ -707,11 +738,12 @@ def close_job(
     
     # Mettre à jour les stats du provider
     provider = job.provider
-    provider.jobs_completed += 1
+    provider.jobs_completed = (provider.jobs_completed or 0) + 1
     
-    # Calculer la commission (10%)
-    commission = int(final_amount * 0.10)
-    provider.wallet_balance -= commission
+    # Base = prix accepte par le client au minimum : declarer un montant final
+    # plus bas ne reduit pas la commission.
+    commission = max(final_amount, job.agreed_price) * settings.JOB_COMMISSION_PERCENT // 100
+    provider.wallet_balance = (provider.wallet_balance or 0) - commission
     
     db.commit()
     
@@ -773,7 +805,9 @@ def subscribe_to_plan(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """S'abonner à un plan"""
+    """S'abonner à un plan (paiement simulé, démo uniquement)"""
+    if not settings.DEMO_MODE or settings.is_production:
+        raise HTTPException(status_code=503, detail="Le paiement en ligne n'est pas encore disponible.")
     plan = db.query(Plan).filter(Plan.slug == plan_slug).first()
     if not plan:
         raise HTTPException(
@@ -808,41 +842,6 @@ def subscribe_to_plan(
     return {"message": "Abonnement activé avec succès", "expires_at": subscription.expires_at}
 
 
-# ============ WebSocket Endpoints ============
-
-@app.websocket("/ws/requests")
-async def websocket_requests(websocket: WebSocket):
-    """WebSocket pour les demandes en temps réel"""
-    await ws_manager.connect(websocket)
-    try:
-        while True:
-            data = await websocket.receive_json()
-            # Broadcast to all connected providers
-            await ws_manager.broadcast({
-                "type": "new_request",
-                "data": data
-            })
-    except WebSocketDisconnect:
-        ws_manager.disconnect(websocket)
-
-
-@app.websocket("/ws/jobs/{job_id}")
-async def websocket_job(websocket: WebSocket, job_id: int):
-    """WebSocket pour un job spécifique"""
-    await ws_manager.connect(websocket)
-    try:
-        while True:
-            data = await websocket.receive_json()
-            # Send to job participants
-            await ws_manager.send_personal_message({
-                "type": "job_update",
-                "job_id": job_id,
-                "data": data
-            }, websocket)
-    except WebSocketDisconnect:
-        ws_manager.disconnect(websocket)
-
-
 # ============ Health Check ============
 
 @app.get("/health")
@@ -851,7 +850,6 @@ def health_check():
     return {
         "status": "healthy",
         "version": settings.APP_VERSION,
-        "environment": settings.ENVIRONMENT
     }
 
 
@@ -865,6 +863,7 @@ app.include_router(ifix_ai.router)
 app.include_router(tuner.router, prefix="/api/v1", tags=["Tuner Portal"])
 app.include_router(_admin.router)
 app.include_router(twofa.router)
+app.include_router(otp_auth.router)
 app.include_router(partnerships.router, prefix="/api/v1", tags=["Partnerships"])
 app.include_router(mechstore.router, prefix="/api/v1", tags=["Mechanic Store"])
 app.include_router(customer_dashboard.router)

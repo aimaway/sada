@@ -241,7 +241,7 @@ class ServiceRequest(Base):
     expires_at = Column(DateTime(timezone=True), nullable=True)
 
     # Marketplace extensions (ifix store parity)
-    category_id = Column(Integer, nullable=True)
+    category_id = Column(String(50), nullable=True)
     urgency = Column(String(20), nullable=True)
     source = Column(String(20), nullable=True, default="customer")  # customer | ai_assisted
     ai_session_id = Column(Integer, nullable=True)

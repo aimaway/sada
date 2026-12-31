@@ -368,7 +368,7 @@ def recommend_providers(category_id: str, limit: int = 6,
     """Providers REELS approuves pertinents ; <5 si peu de correspondances (rien d'invente)."""
     ensure_ifix_tables(db)
     providers = db.query(ProviderProfile).filter(
-        ProviderProfile.verification_status == "approved").all()
+        ProviderProfile.verification_status.in_(("approved", "verified"))).all()
     scored = []
     for p in providers:
         tags = set((p.specialties or []) + (p.services or []))

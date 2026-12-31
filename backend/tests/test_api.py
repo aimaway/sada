@@ -55,7 +55,7 @@ def test_register_user():
     """Test d'inscription d'un utilisateur"""
     response = client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000001",
             "password": "testpassword123",
             "full_name": "Test User",
@@ -74,7 +74,7 @@ def test_register_duplicate_phone():
     # Premier inscription
     client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000002",
             "password": "testpassword123",
             "full_name": "Test User 1"
@@ -84,7 +84,7 @@ def test_register_duplicate_phone():
     # Deuxième inscription avec le même téléphone
     response = client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000002",
             "password": "testpassword123",
             "full_name": "Test User 2"
@@ -99,7 +99,7 @@ def test_login_user():
     # Créer un utilisateur
     client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000003",
             "password": "testpassword123",
             "full_name": "Test User"
@@ -109,7 +109,7 @@ def test_login_user():
     # Se connecter
     response = client.post(
         "/api/v1/auth/login",
-        params={
+        json={
             "phone": "+212600000003",
             "password": "testpassword123"
         }
@@ -124,7 +124,7 @@ def test_login_invalid_credentials():
     """Test de connexion avec des identifiants invalides"""
     response = client.post(
         "/api/v1/auth/login",
-        params={
+        json={
             "phone": "+212600000999",
             "password": "wrongpassword"
         }
@@ -139,7 +139,7 @@ def test_create_provider_profile():
     # Créer un utilisateur
     register_response = client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000004",
             "password": "testpassword123",
             "full_name": "Test Mechanic",
@@ -178,7 +178,7 @@ def test_get_provider_by_slug():
     # Créer un provider d'abord
     register_response = client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000005",
             "password": "testpassword123",
             "full_name": "Test Mechanic 2",
@@ -235,7 +235,7 @@ def test_get_jobs_authorized():
     # Créer un utilisateur
     register_response = client.post(
         "/api/v1/auth/register",
-        params={
+        json={
             "phone": "+212600000006",
             "password": "testpassword123",
             "full_name": "Test Customer"
