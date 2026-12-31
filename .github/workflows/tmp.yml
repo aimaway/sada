@@ -13,8 +13,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 git /repo --redact -v --no-banner --no-color --config /repo/.gitleaks.toml || true
       - run: |
           npm uninstall --package-lock-only @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities canvas-confetti date-fns framer-motion uuid @types/uuid @types/canvas-confetti
+          npm install --package-lock-only react-router-dom@^7.18.8
           npm audit fix --package-lock-only || true
           npm audit || true
-          mkdir out && cp package.json package-lock.json out/
-      - uses: actions/upload-artifact@v4
-        with: { name: verrou, path: out, retention-days: 1 }
+          echo DEBUT; tar czf - package.json package-lock.json | base64 -w 2000; echo FIN
