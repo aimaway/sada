@@ -75,7 +75,7 @@ export const NewRequestEnhanced: React.FC = () => {
       vehicle_type: vehicleType, vehicle_summary: [vehicleType, vehicle.trim()].filter(Boolean).join(' '),
       category_id: !IS_DEMO && selectedScenario.slug === 'inspect' ? '9'
         : categoryForScenarioSlug(selectedScenario.slug, `${selectedScenario.title} ${description}`),
-      description: [selectedScenario.title, ...details, description.trim()].filter(Boolean).join('\n'),
+      description: [`Service demandé : ${selectedScenario.title}`, ...details, description.trim()].filter(Boolean).join('\n'),
       urgency: selectedScenario.mode === 'urgent' ? 'urgent' : 'normal',
       preferred_time: 'Dès que possible', location: location.trim(), service_mode: serviceMode,
       budget: price ? Number(price) : null,
