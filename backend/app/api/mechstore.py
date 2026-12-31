@@ -487,6 +487,8 @@ def cancel_order(order_id: int, user: User = Depends(get_current_user), db: Sess
     cur = o.status.value if hasattr(o.status, "value") else str(o.status)
     if cur not in ("pending", "confirmed"):
         raise HTTPException(status_code=409, detail=f"Annulation impossible à l'état « {cur} ».")
+    if o.payment_status == PaymentStatus.COMPLETED:
+        raise HTTPException(status_code=409, detail="Commande déjà payée : contactez le support pour un remboursement.")
     try:
         for i in db.query(OrderItem).filter(OrderItem.order_id == o.id).all():
             p = db.query(Product).filter(Product.id == i.product_id).with_for_update().scalar()

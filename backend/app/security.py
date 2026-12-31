@@ -8,6 +8,7 @@
 import base64
 import hashlib
 import secrets
+import time
 
 import pyotp
 from cryptography.fernet import Fernet
@@ -44,13 +45,16 @@ def verify_totp(secret: str, code: str, last_counter: int | None = None):
     est rejeté même s'il est encore dans la fenêtre de validité.
     """
     totp = pyotp.TOTP(secret)
-    # valid_window=1 => ±30s, tolérance horloge raisonnable
-    if not totp.verify(str(code).strip(), valid_window=1):
-        return False, last_counter
-    counter = int(totp.now() // 30)
-    if last_counter is not None and counter <= int(last_counter):
-        return False, last_counter  # replay
-    return True, counter
+    code = str(code).strip()
+    current = int(time.time()) // totp.interval
+    # ±1 pas (30 s) de tolérance d'horloge ; on retient le pas du code reçu,
+    # pas l'heure courante, pour qu'un même code ne serve jamais deux fois.
+    for counter in (current - 1, current, current + 1):
+        if secrets.compare_digest(totp.generate_otp(counter), code):
+            if last_counter is not None and counter <= int(last_counter):
+                return False, last_counter
+            return True, counter
+    return False, last_counter
 
 
 def hash_sms_code(code: str) -> str:

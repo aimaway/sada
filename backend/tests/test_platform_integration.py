@@ -114,6 +114,7 @@ def test_profile_patch_persists_and_protects_fields(db_session):
     r2 = client.patch("/api/v1/users/me", headers=auth(tok_for(u)),
                       json={"role": "admin", "status": "disabled", "password_hash": "hack"})
     assert r2.status_code == 200
+    db_session.expire_all()  # relire la base, pas l'objet deja charge
     fresh = db_session.query(User).filter(User.id == u.id).first()
     assert fresh.role == UserRole.CUSTOMER and fresh.status == "active"
     assert fresh.password_hash != "hack"
@@ -148,6 +149,7 @@ def test_support_email_verification_flow_demo(db_session):
     r = client.post("/api/v1/auth/2fa/support-email/verify",
                     headers=auth(tok_for(u)), json={"email": "contact@myshop.ma", "code": code})
     assert r.status_code == 200
+    db_session.expire_all()  # relire la base, pas l'objet deja charge
     fresh = db_session.query(User).filter(User.id == u.id).first()
     assert fresh.support_contact_email == "contact@myshop.ma"
     assert fresh.support_email_verified is True
@@ -172,6 +174,7 @@ def test_sms_2fa_enroll_verify_enforce_disable(db_session):
     # bon code -> actif
     r = client.post("/api/v1/auth/2fa/sms/verify", headers=auth(tok_for(u)), json={"code": code})
     assert r.status_code == 200
+    db_session.expire_all()  # relire la base, pas l'objet deja charge
     fresh = db_session.query(User).filter(User.id == u.id).first()
     assert fresh.twofa_method == "sms" and fresh.phone_verified is True
 
@@ -205,6 +208,7 @@ def test_sms_2fa_enroll_verify_enforce_disable(db_session):
     r = client.post("/api/v1/auth/2fa/disable", headers=auth(full),
                     json={"method": "sms", "password": "secret123"})
     assert r.status_code == 200
+    db_session.expire_all()  # relire la base, pas l'objet deja charge
     fresh = db_session.query(User).filter(User.id == u.id).first()
     assert fresh.twofa_method is None
     # login normal sans 2FA desormais
@@ -276,7 +280,8 @@ def test_totp_full_lifecycle(db_session):
     assert r.status_code == 400
 
     totp = pyotp.TOTP(secret)
-    r = client.post("/api/v1/auth/2fa/totp/verify", headers=auth(tok_for(u)), json={"code": totp.now()})
+    enroll_code = totp.now()
+    r = client.post("/api/v1/auth/2fa/totp/verify", headers=auth(tok_for(u)), json={"code": enroll_code})
     assert r.status_code == 200
     st = client.get("/api/v1/auth/2fa/status", headers=auth(tok_for(u))).json()
     assert st["totp"]["enrolled"] is True and st["enabled_method"] == "totp"
@@ -291,7 +296,11 @@ def test_totp_full_lifecycle(db_session):
     assert d["requires_2fa"] is True and d["method"] == "totp"
     partial = d["access_token"]
     assert client.get("/api/v1/users/me", headers=auth(partial)).status_code == 403
-    r = client.post("/api/v1/auth/2fa/challenge", headers=auth(partial), json={"code": totp.now()})
+    # le code deja consomme a l'enrolement est refuse, le suivant est accepte
+    r = client.post("/api/v1/auth/2fa/challenge", headers=auth(partial), json={"code": enroll_code})
+    assert r.status_code == 401
+    r = client.post("/api/v1/auth/2fa/challenge", headers=auth(partial),
+                    json={"code": totp.at(datetime.now() + timedelta(seconds=30))})
     assert r.status_code == 200, r.text
     full = r.json()["access_token"]
     assert client.get("/api/v1/users/me", headers=auth(full)).status_code == 200
@@ -301,6 +310,7 @@ def test_totp_full_lifecycle(db_session):
     assert r.status_code == 400
     r = client.post("/api/v1/auth/2fa/disable", headers=auth(full), json={"method": "totp", "code": totp.now()})
     assert r.status_code == 200
+    db_session.expire_all()  # relire la base, pas l'objet deja charge
     fresh = db_session.query(User).filter(User.id == u.id).first()
     assert fresh.twofa_method is None
 
@@ -510,7 +520,7 @@ def test_store_catalog_detail_and_stock_validation(db_session):
     so = client.get("/api/v1/seller/orders", headers=auth(tok_for(seller_u)))
     assert so.status_code == 200, so.text
     payload = so.json()
-    rows = payload.get("items") if isinstance(payload, dict) else payload
+    rows = payload["orders"]
     nums = [x.get("order_number") for x in (rows or [])]
     assert o.json()["order_number"] in nums
 
