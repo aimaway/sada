@@ -69,9 +69,10 @@ jobs:
           python-version: "3.12"
       # PYSEC-2025-183 (PyJWT) : sans correctif, contestee ; concerne les cles courtes,
       # que settings.py refuse deja en production.
+      # CVE-2026-137940 (Pillow) : exige ImageMath et un TIFF ; l'API n'utilise pas l'un et refuse l'autre.
       - name: Dependances de l'API
         if: always()
-        run: pip install -q pip-audit && pip-audit --ignore-vuln PYSEC-2025-183 -r backend/requirements.txt
+        run: pip install -q pip-audit && pip-audit --ignore-vuln PYSEC-2025-183 --ignore-vuln CVE-2026-137940 -r backend/requirements.txt
 
   parcours:
     runs-on: ubuntu-latest
@@ -88,9 +89,8 @@ jobs:
       - name: Ecrans de demonstration
         run: |
           VITE_DEMO_MODE=true npm run build
-          npx vite preview --port 4173 & sleep 4
+          node node_modules/vite/bin/vite.js preview --port 4173 & sleep 4
           node scripts/verify-routes.mjs
-          kill %1
       - name: Parcours complet, front et API reels
         env:
           DATABASE_URL: sqlite:////tmp/e2e.db
@@ -98,9 +98,10 @@ jobs:
           DEMO_MODE: "true"
           ADMIN_PHONE: "+212613999999"
           ADMIN_PASSWORD: motdepasse-de-la-ci
+          PYTHONPATH: backend
+          BASE_URL: http://localhost:4174
         run: |
-          npm run build
-          cd backend
+          npm run build -- --outDir dist-live
           python - <<'PY'
           import os
           from app.main import get_password_hash
@@ -111,8 +112,8 @@ jobs:
                       status="active", password_hash=get_password_hash(os.environ["ADMIN_PASSWORD"])))
           db.commit()
           PY
-          uvicorn app.main:app --port 8000 --log-level warning &
-          cd .. && npx vite preview --port 4173 &
+          uvicorn app.main:app --app-dir backend --port 8000 --log-level warning &
+          node node_modules/vite/bin/vite.js preview --outDir dist-live --port 4174 &
           sleep 6
           node scripts/e2e.mjs
 

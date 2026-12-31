@@ -13,3 +13,4 @@ venv/
 backend/uploads/
 shots/
 scripts/verify-results.json
+dist-live/
