@@ -4,6 +4,7 @@ import { Wrench } from 'lucide-react';
 import { useApp } from './context';
 import { Button } from './components';
 import { portalApi, setPortalSession } from './apiClient';
+import { Turnstile, TURNSTILE_ON } from './Turnstile';
 
 /** Connexion par SMS (client et mécanicien), branchée sur /api/v1/auth/otp. */
 export function PhoneLogin({ role }: { role: 'customer' | 'mechanic' }) {
@@ -12,7 +13,8 @@ export function PhoneLogin({ role }: { role: 'customer' | 'mechanic' }) {
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'phone' | 'code' | 'totp'>('phone');
-  const [partial, setPartial] = useState<any>(null);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -20,12 +22,13 @@ export function PhoneLogin({ role }: { role: 'customer' | 'mechanic' }) {
     e?.preventDefault();
     setBusy(true); setError(null);
     try { await fn(); } catch (err: any) { setError(err.message || 'Connexion impossible.'); }
-    finally { setBusy(false); }
+    // Un jeton anti-robot ne sert qu'une fois : le widget en redemande un.
+    finally { setBusy(false); setCaptcha(null); setRound((n) => n + 1); }
   };
 
   const open = async (res: any) => {
     const u = res.user;
-    setPortalSession({ token: res.access_token, user: { id: String(u.id), full_name: u.full_name, role: u.role } });
+    setPortalSession({ user: { id: String(u.id), full_name: u.full_name, role: u.role } });
     setUser({ id: String(u.id), phone: u.phone, role: u.role, full_name: u.full_name, status: 'active', language: 'fr', created_at: new Date().toISOString() });
     if (role === 'customer') { navigate(u.full_name ? '/customer/home' : '/customer/profile-setup'); return; }
     try { await portalApi('/api/v1/marketplace/provider/me'); navigate('/mechanic/inbox'); }
@@ -33,16 +36,16 @@ export function PhoneLogin({ role }: { role: 'customer' | 'mechanic' }) {
   };
 
   const send = run(async () => {
-    await portalApi('/api/v1/auth/otp/request', { method: 'POST', body: { phone, role } });
+    await portalApi('/api/v1/auth/otp/request', { method: 'POST', body: { phone, role, captcha_token: captcha } });
     setCode(''); setStep('code');
   });
   const verify = run(async () => {
     const res = await portalApi('/api/v1/auth/otp/verify', { method: 'POST', body: { phone, role, code } });
     if (!res.requires_2fa) return open(res);
-    setPartial(res); setCode(''); setStep('totp');
+    setCode(''); setStep('totp');
   });
   const verifyTotp = run(async () => {
-    open(await portalApi('/api/v1/auth/2fa/challenge', { method: 'POST', body: { code }, token: partial.access_token }));
+    await open(await portalApi('/api/v1/auth/2fa/challenge', { method: 'POST', body: { code } }));
   });
 
   return (
@@ -68,14 +71,15 @@ export function PhoneLogin({ role }: { role: 'customer' | 'mechanic' }) {
               className="mt-1.5 w-full px-4 py-3 border border-slate-300 rounded-xl text-center text-2xl tracking-widest font-mono" />
           </label>
         )}
+        {step !== 'totp' && <Turnstile key={round} onToken={setCaptcha} />}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <Button fullWidth size="lg" type="submit" disabled={busy || (step === 'phone' ? phone.length < 9 : code.length !== 6)}>
+        <Button fullWidth size="lg" type="submit" disabled={busy || (step === 'phone' ? phone.length < 9 || (TURNSTILE_ON && !captcha) : code.length !== 6)}>
           {busy ? 'Patientez…' : step === 'phone' ? 'Recevoir le code' : 'Se connecter'}
         </Button>
         {step === 'code' && (
           <div className="flex justify-between text-sm">
             <button type="button" onClick={() => { setStep('phone'); setError(null); }} className="text-emerald-700 font-medium">Changer de numéro</button>
-            <button type="button" onClick={() => send()} disabled={busy} className="text-emerald-700 font-medium">Renvoyer le code</button>
+            <button type="button" onClick={() => send()} disabled={busy || (TURNSTILE_ON && !captcha)} className="text-emerald-700 font-medium">Renvoyer le code</button>
           </div>
         )}
       </form>

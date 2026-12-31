@@ -5,6 +5,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.rate_limit import hit
 from app.models import Notification, User
 
 logger = logging.getLogger(__name__)
@@ -12,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 def _send_sms(phone: str, message: str) -> None:
     try:
+        hit("sms-global", settings.SMS_DAILY_LIMIT, 86400)
         from twilio.rest import Client
         Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN).messages.create(
             to=phone, from_=settings.TWILIO_PHONE_NUMBER, body=message)

@@ -2,31 +2,21 @@
 
 - pyotp pour un TOTP standard RFC 6238 (compatible Google Authenticator).
 - Les codes SMS sont stockés HACHÉS (sha256) avec expiration + compteur de tentatives.
-- Le secret TOTP est chiffré au repos (Fernet dérivé de SECRET_KEY) et n'est JAMAIS
+- Le secret TOTP est chiffré au repos (DATA_ENCRYPTION_KEY) et n'est JAMAIS
   exposé par les API de profil ; il n'est visible qu'une seule fois pendant l'enrôlement.
 """
-import base64
 import hashlib
+import hmac
 import secrets
 import time
 
 import pyotp
-from cryptography.fernet import Fernet
 
 from app.config import settings
+from app.core.encryption import decrypt, encrypt
 
 
-def _fernet() -> Fernet:
-    key = base64.urlsafe_b64encode(hashlib.sha256(settings.SECRET_KEY.encode()).digest())
-    return Fernet(key)
-
-
-def encrypt_secret(plaintext: str) -> str:
-    return _fernet().encrypt(plaintext.encode()).decode()
-
-
-def decrypt_secret(token: str) -> str:
-    return _fernet().decrypt(token.encode()).decode()
+encrypt_secret, decrypt_secret = encrypt, decrypt
 
 
 def generate_totp_secret() -> str:
@@ -58,7 +48,8 @@ def verify_totp(secret: str, code: str, last_counter: int | None = None):
 
 
 def hash_sms_code(code: str) -> str:
-    return hashlib.sha256(code.encode()).hexdigest()
+    # HMAC : un simple sha256 de 6 chiffres se retrouve instantanement si la base fuit.
+    return hmac.new(settings.SECRET_KEY.encode(), code.encode(), hashlib.sha256).hexdigest()
 
 
 def generate_sms_code() -> str:

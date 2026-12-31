@@ -21,6 +21,7 @@ from app.schemas.seller import (
     SellerSettings, SellerSettingsUpdate
 )
 from app.core.rbac import require_role
+from app.core.uploads import save_images
 
 router = APIRouter()
 
@@ -260,7 +261,7 @@ async def delete_product(
 
 
 @router.post("/seller/products/{product_id}/images")
-async def upload_product_images(
+def upload_product_images(
     product_id: int,
     files: List[UploadFile] = File(...),
     current_user: User = Depends(require_role("seller")),
@@ -281,20 +282,13 @@ async def upload_product_images(
     
     uploaded_images = []
     
-    for file in files:
-        # Générer un nom de fichier unique
-        file_extension = file.filename.split(".")[-1] if "." in file.filename else "jpg"
-        unique_filename = f"product_{product_id}_{secrets.token_hex(8)}.{file_extension}"
-        
-        # TODO: Implémenter l'upload vers S3/MinIO
-        # Pour l'instant, on stocke juste le nom
-        image_url = f"/uploads/products/{unique_filename}"
-        
+    for name in save_images(files):
+        image_url = f"/api/v1/images/{name}"
         # Sauvegarder en base
         db_image = ProductImage(
             product_id=product.id,
             image_url=image_url,
-            alt_text=file.filename,
+            alt_text=product.name[:255],
             is_main=(len(uploaded_images) == 0)  # Première image = principale
         )
         db.add(db_image)
@@ -306,7 +300,7 @@ async def upload_product_images(
     if not product.main_image and uploaded_images:
         product.main_image = uploaded_images[0]
     if uploaded_images[1:]:
-        product.additional_images = product.additional_images + uploaded_images[1:]
+        product.additional_images = (product.additional_images or []) + uploaded_images[1:]
     
     db.commit()
     

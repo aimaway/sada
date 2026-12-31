@@ -1,0 +1,50 @@
+# Depuis ce dossier : docker compose --env-file prod.env up -d --build
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tomobily
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: tomobily
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tomobily"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: ../backend
+    restart: unless-stopped
+    env_file: prod.env
+    environment: &api_env
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql://tomobily:${DB_PASSWORD:?}@db:5432/tomobily
+      CORS_ORIGINS: '["https://${DOMAIN:?}"]'
+      # Sans risque : ce port n'est joignable que par Caddy, sur le reseau interne.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes: [uploads:/srv/uploads]
+    depends_on:
+      db: { condition: service_healthy }
+
+  worker:
+    build: ../backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.auto_close"]
+    env_file: prod.env
+    environment: *api_env
+    depends_on: [api]
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../dist:/srv/front:ro
+      - caddy:/data
+    depends_on: [api]
+
+volumes: { db: {}, uploads: {}, caddy: {} }

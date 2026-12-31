@@ -4,13 +4,15 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.twofa import consume_sms_code, issue_sms_code, send_sms
 from app.config import settings
+from app.core.bot_check import require_human
 from app.core.rate_limit import client_ip, hit
+from app.core.session import session_response
 from app.database import get_db
 from app.models import User, UserRole
 
@@ -32,6 +34,7 @@ def normalize_phone(raw: str) -> str:
 class OtpRequest(BaseModel):
     phone: str = Field(max_length=25)
     role: Literal["customer", "mechanic"]
+    captcha_token: Optional[str] = Field(default=None, max_length=2048)
 
 
 class OtpVerify(OtpRequest):
@@ -42,8 +45,9 @@ class OtpVerify(OtpRequest):
 @router.post("/request")
 def request_code(body: OtpRequest, request: Request, db: Session = Depends(get_db)):
     phone = normalize_phone(body.phone)
-    hit(f"otp-ip:{client_ip(request)}", 20, 3600)
+    hit(f"otp-ip:{client_ip(request)}", 60, 3600)
     hit(f"otp-phone:{phone}", 5, 3600)
+    require_human(body.captcha_token, client_ip(request))
 
     user = db.query(User).filter(User.phone == phone).first()
     if user is None:
@@ -69,11 +73,11 @@ def request_code(body: OtpRequest, request: Request, db: Session = Depends(get_d
 
 
 @router.post("/verify")
-def verify_code(body: OtpVerify, request: Request, db: Session = Depends(get_db)):
-    from app.main import create_access_token
+def verify_code(body: OtpVerify, request: Request, response: Response, db: Session = Depends(get_db)):
+    from app.main import issue_token
 
     phone = normalize_phone(body.phone)
-    hit(f"otp-verify:{client_ip(request)}", 30, 3600)
+    hit(f"otp-verify:{client_ip(request)}", 100, 3600)
     user = db.query(User).filter(User.phone == phone).first()
     if user is None:
         raise HTTPException(status_code=400, detail="Code invalide ou expiré.")
@@ -92,12 +96,9 @@ def verify_code(body: OtpVerify, request: Request, db: Session = Depends(get_db)
     db.commit()
     db.refresh(user)
 
-    out = {"token_type": "bearer", "requires_2fa": False,
+    needs_totp = user.twofa_method == "totp"
+    lifetime = timedelta(minutes=5) if needs_totp else timedelta(days=settings.OTP_SESSION_DAYS)
+    out = {"requires_2fa": needs_totp,
            "user": {"id": user.id, "phone": user.phone, "full_name": user.full_name, "role": user.role}}
-    if user.twofa_method == "totp":
-        out["requires_2fa"] = True
-        out["access_token"] = create_access_token({"sub": str(user.id), "stage": "2fa"}, timedelta(minutes=5))
-    else:
-        out["access_token"] = create_access_token(
-            {"sub": str(user.id), "stage": "full"}, timedelta(days=settings.OTP_SESSION_DAYS))
-    return out
+    return session_response(request, response, out,
+                            issue_token(user, lifetime, "2fa" if needs_totp else "full"), lifetime)

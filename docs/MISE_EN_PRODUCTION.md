@@ -4,45 +4,43 @@
 
 - [ ] La CI GitHub est verte (tests, puis migration et parcours complet sur PostgreSQL).
 - [ ] Compte Twilio actif, avec l'envoi de SMS vers le Maroc autorisé et un plafond de dépense.
-- [ ] Domaine en HTTPS. Le plus simple : front et API sur le même domaine, `/api` redirigé vers l'API.
+- [ ] Domaine, et serveur avec les ports 80 et 443 ouverts.
+- [ ] Clés Cloudflare Turnstile.
 - [ ] Sauvegarde quotidienne de PostgreSQL, et une restauration testée.
 - [ ] Déclaration CNDP, conditions générales et politique de confidentialité relues par un juriste.
 - [ ] Au moins 5 mécaniciens inscrits et validés à Casablanca.
 
-## API
+## Installation
 
-Variables obligatoires. L'API refuse de démarrer si l'une d'elles est faible :
-
-```
-ENVIRONMENT=production
-DATABASE_URL=postgresql://...
-SECRET_KEY=            # python -c "import secrets; print(secrets.token_hex(32))"
-CORS_ORIGINS=["https://votre-domaine"]
-TWILIO_ACCOUNT_SID=
-TWILIO_AUTH_TOKEN=
-TWILIO_PHONE_NUMBER=
-FORWARDED_ALLOW_IPS=   # adresse IP du reverse proxy
-```
+Sur un serveur avec Docker, le domaine pointant déjà vers son adresse IP :
 
 ```bash
-docker build -t tomobily-api backend
-docker run -d --env-file prod.env -p 127.0.0.1:8000:8000 tomobily-api   # applique aussi les migrations
-docker exec -it <conteneur> python -m app.scripts.create_admin +2126XXXXXXXX "Votre nom"
+echo "VITE_TURNSTILE_SITE_KEY=<clé publique>" > .env.local
+npm ci && npm run build
+cd deploy && cp prod.env.example prod.env   # puis remplir chaque valeur
+docker compose --env-file prod.env up -d --build
+docker compose --env-file prod.env exec api python -m app.scripts.create_admin +2126XXXXXXXX "Votre nom"
 ```
 
-La clôture automatique des interventions est un processus séparé :
-`python -m app.workers.auto_close` (même image, même configuration).
+Caddy obtient le certificat HTTPS et redirige HTTP vers HTTPS. Les migrations sont
+appliquées au démarrage. L'API refuse de démarrer si un secret manque ou est faible.
+Une base de développement existante est à recréer : son schéma a changé.
 
-Une base créée avant cette version ne passe pas par Alembic : repartez d'une base vide.
+`VITE_DEMO_MODE=true` publie un site de démonstration : jamais sur le domaine de production.
 
-## Front
+## Sécurité
 
-```bash
-npm ci && npm run build      # dist/ : toute route inconnue doit renvoyer index.html
-```
-
-`VITE_API_URL` est inutile si `/api` est sur le même domaine.
-`VITE_DEMO_MODE=true` publie un site de démonstration avec des données fictives : jamais sur le domaine de production.
+- **Clés :** toutes dans `deploy/prod.env`, jamais dans Git ni dans une variable `VITE_*`
+  (celles-ci sont publiques). Sauvegardez `DATA_ENCRYPTION_KEY` à part de la base : sans
+  elle, les adresses et coordonnées bancaires sont illisibles.
+- **Numéros de téléphone :** non chiffrés en base, car ils servent à la connexion. Activez
+  le chiffrement du disque et des sauvegardes chez l'hébergeur.
+- **Turnstile :** créez un widget gratuit chez Cloudflare. Clé publique dans le front, clé
+  secrète dans l'API.
+- **SMS :** `SMS_DAILY_LIMIT` (500 par défaut) borne la facture en cas d'abus. Fixez aussi un plafond chez Twilio.
+- **Un seul worker :** les limites de tentatives sont en mémoire et repartent à zéro au redémarrage.
+- **Déconnexion :** elle ferme la session sur tous les appareils.
+- **Nouvelle table :** sa migration doit activer Row Level Security, sinon la CI échoue.
 
 ## Au quotidien
 

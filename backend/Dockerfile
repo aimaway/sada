@@ -6,7 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app app
 COPY alembic alembic
 COPY alembic.ini .
-RUN useradd --system app
+RUN useradd --system app && mkdir uploads && chown app uploads
 USER app
 EXPOSE 8000
 # Un seul worker : le limiteur de tentatives est en memoire.

@@ -28,8 +28,8 @@ class SmsVerificationCode(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
 
-    code_hash = Column(String(64), nullable=False)      # sha256(code)
-    purpose = Column(String(30), nullable=False, default="2fa_login")  # 2fa_login | phone_verify
+    code_hash = Column(String(64), nullable=False)      # HMAC-SHA256(code)
+    purpose = Column(String(300), nullable=False, default="2fa_login")  # 2fa_login | phone_verify
     expires_at = Column(DateTime(timezone=True), nullable=False)
     attempts = Column(Integer, default=0)
     max_attempts = Column(Integer, default=5)

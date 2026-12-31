@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Bibliotheques tierces et builds presents dans l'ancien historique"
+paths = ['''(^|/)node_modules/''', '''^dist/''', '''^shots/''']

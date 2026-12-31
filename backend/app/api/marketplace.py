@@ -4,13 +4,14 @@ Réutilise les modèles existants (ServiceRequest, Offer, Job) et ajoute les col
 nécessaires (catégorie, urgence, éligibilité, source AI) sans créer de tables en double.
 """
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.core.rate_limit import hit
 from app.core.rbac import get_current_user, require_role
 from app.models import (User, UserRole, ProviderProfile, ProviderType, ServiceRequest, Offer, Job,
                         JobStatus, Review)
@@ -131,17 +132,17 @@ def _job_dict(j: Job, for_customer: bool) -> dict:
 
 
 class CreateRequestBody(BaseModel):
-    category_id: str = Field(..., min_length=1)
-    description: str = Field(..., min_length=10)
-    vehicle_type: str = "car"
-    vehicle_summary: Optional[str] = None
+    category_id: str = Field(..., min_length=1, max_length=50)
+    description: str = Field(..., min_length=10, max_length=2000)
+    vehicle_type: str = Field("car", max_length=50)
+    vehicle_summary: Optional[str] = Field(None, max_length=200)
     urgency: str = Field("normal", pattern="^(low|normal|urgent)$")
-    preferred_time: Optional[str] = None
+    preferred_time: Optional[str] = Field(None, max_length=100)
     service_mode: str = Field("at_garage", pattern="^(at_garage|at_home|roadside)$")
-    location: str = "Casablanca"
-    lat: float = 33.5731
-    lng: float = -7.5898
-    proposed_price: Optional[int] = Field(None, ge=0)
+    location: str = Field("Casablanca", max_length=500)
+    lat: float = Field(33.5731, ge=-90, le=90)
+    lng: float = Field(-7.5898, ge=-180, le=180)
+    proposed_price: Optional[int] = Field(None, ge=0, le=MAX_PRICE_CENTS)
     ai_session_id: Optional[int] = None
     source: str = Field("customer", pattern="^(customer|ai_assisted)$")
 
@@ -193,6 +194,7 @@ def create_request(body: CreateRequestBody, tasks: BackgroundTasks, db: Session 
                    user: User = Depends(get_current_user)):
     if user.role != UserRole.CUSTOMER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Réservé aux clients")
+    hit(f"request:{user.id}", 10, 3600)  # chaque demande peut declencher des SMS
     ensure_marketplace_columns(db)
     eligible = compute_eligible_providers(db, body.category_id)
     # Sans professionnel eligible, la demande est tout de meme conservee : l'equipe
@@ -291,7 +293,8 @@ def provider_inbox(db: Session = Depends(get_db), user: User = Depends(get_curre
         if pp.id in snap or pp.id in live:
             d = _request_dict(r)
             # Ne pas exposer l'identité/adresse exacte du client avant acceptation
-            d.pop("customer_id", None)
+            for private in ("customer_id", "eligible_provider_ids", "ai_session_id"):
+                d.pop(private, None)
             d["address_masked"] = (r.address or "")[:8] + "…"
             d["your_offer"] = any(o.provider_id == pp.id and o.status == "pending"
                                   for o in r.offers)
@@ -498,7 +501,7 @@ class ProviderSetupBody(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     city: str = Field(min_length=2, max_length=100)
     address: Optional[str] = Field(default=None, max_length=500)
-    categories: List[str] = Field(min_length=1, max_length=20)
+    categories: List[Annotated[str, Field(min_length=1, max_length=50)]] = Field(min_length=1, max_length=20)
 
 
 def _my_provider(db: Session, user: User) -> ProviderProfile:

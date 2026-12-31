@@ -16,7 +16,7 @@ def hit(key: str, limit: int, window_seconds: int) -> None:
     now = time.monotonic()
     with _lock:
         if len(_hits) > 20_000:
-            for k in [k for k, q in _hits.items() if not q or now - q[-1] > 3600]:
+            for k in [k for k, q in _hits.items() if not q or now - q[-1] > 86400]:
                 del _hits[k]
         q = _hits[key]
         while q and now - q[0] > window_seconds:

@@ -1,70 +1,39 @@
 """
 Système RBAC - Role-Based Access Control
 """
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from typing import List, Callable
 from functools import wraps
-import jwt
 
 from app.database import get_db
 from app.models import User
-from app.config import settings
+from app.core.session import decode_token, read_token
 
 security = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db)
 ) -> User:
-    """Obtenir l'utilisateur actuel depuis le token JWT"""
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentification requise",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    """Utilisateur authentifie (cookie de session ou Bearer). Compte relu a chaque requete."""
+    payload = decode_token(read_token(request, credentials))
+    # Second facteur en attente : seul /auth/2fa/challenge accepte ce jeton.
+    if payload.get("stage") == "2fa":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Second facteur requis")
     try:
-        payload = jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        user_id = payload.get("sub")
-        # Jeton d'authentification partielle (2FA en attente) : ne donne acces
-        # a AUCUNE route protegee. Seul /auth/2fa/challenge l'accepte.
-        if payload.get("stage") == "2fa":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Second facteur requis"
-            )
-        try:
-            user_id = int(user_id)
-        except (TypeError, ValueError):
-            user_id = None
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token invalide"
-            )
-    except HTTPException:
-        raise
-    except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token invalide"
-        )
-    
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token invalide")
+
     user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Utilisateur non trouvé"
-        )
-    
+    if user is None or payload.get("v", 0) != (user.session_version or 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expirée")
     if (user.status or "active") != "active":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Compte désactivé"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Compte désactivé")
 
     # Snapshot des attributs : les sessions d'injection de dependances sont
     # closes en fin de requete et certains handlers appellent db.commit()

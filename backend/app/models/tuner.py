@@ -4,6 +4,7 @@ Modèles Tuner Portal - Projects, Estimates, Appointments
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, Text, JSON, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from app.core.encryption import EncryptedJSON, EncryptedText  # noqa: F401
 from app.database import Base
 import enum
 
@@ -134,7 +135,7 @@ class TuningRequest(Base):
     vehicle_year = Column(Integer, nullable=False)
     vehicle_engine = Column(String(100), nullable=True)
     vehicle_mileage = Column(Integer, nullable=True)
-    vehicle_vin = Column(String(17), nullable=True)
+    vehicle_vin = Column(EncryptedText, nullable=True)
     
     # Request details
     requested_modifications = Column(Text, nullable=False)
@@ -304,7 +305,7 @@ class Appointment(Base):
     
     # Location
     location_type = Column(String(50), default="workshop")  # workshop, customer_location, mobile
-    location_address = Column(Text, nullable=True)
+    location_address = Column(EncryptedText, nullable=True)
     location_lat = Column(Float, nullable=True)
     location_lng = Column(Float, nullable=True)
     

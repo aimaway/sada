@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { Card, Button, StatusBadge } from '../shared/components';
 import { api, adminLogin, setSession } from './apiClient';
+import { Turnstile, TURNSTILE_ON } from '../shared/Turnstile';
 import { ArrowLeft, LayoutDashboard, Users, FileCheck, Briefcase, AlertTriangle, Settings, ScrollText, TrendingUp, CheckCircle2, XCircle, Clock, Wallet, Search, Shield, Wrench, Ban, RotateCcw, KeyRound, Trash2, UserPlus } from 'lucide-react';
 
 type AnyObj = Record<string, any>;
@@ -64,6 +65,8 @@ export function AdminLogin() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
@@ -71,15 +74,14 @@ export function AdminLogin() {
     // so the console can be explored offline; live mode hits the real API.
     if (isDemoMode && !localStorage.getItem('tombily_admin_session')) {
       localStorage.setItem('tombily_admin_session', JSON.stringify({
-        token: 'demo-admin-token',
         user: { id: 'admin-demo', full_name: 'Administrateur Démo', role: 'admin' },
       }));
     }
     try {
-      const sess = await adminLogin(phone, password);
+      const sess = await adminLogin(phone, password, captcha);
       setUser({ id: String(sess.user.id), phone: '', role: 'admin', full_name: sess.user.full_name, status: 'active', language: 'fr', created_at: new Date().toISOString() } as any);
       navigate('/admin/dashboard');
-    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); setCaptcha(null); setRound((n) => n + 1); }
   };
 
   return (
@@ -94,8 +96,9 @@ export function AdminLogin() {
           className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white" />
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Mot de passe"
           className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white" />
+        <Turnstile key={round} onToken={setCaptcha} />
         {err && <p className="text-sm text-red-400">{err}</p>}
-        <Button fullWidth size="lg" type="submit" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</Button>
+        <Button fullWidth size="lg" type="submit" disabled={busy || (TURNSTILE_ON && !captcha)}>{busy ? 'Connexion…' : 'Se connecter'}</Button>
       </form>
     </div>
   );

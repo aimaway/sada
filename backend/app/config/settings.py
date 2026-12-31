@@ -1,6 +1,7 @@
 """Configuration unique de l'API, lue depuis l'environnement (ou .env)."""
 from typing import Optional
 
+from cryptography.fernet import Fernet
 from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
@@ -27,6 +28,17 @@ class Settings(BaseSettings):
     # Session apres connexion par SMS (client / mecanicien). Le statut du compte
     # est relu a chaque requete : une suspension reste donc immediate.
     OTP_SESSION_DAYS: int = 7
+
+    # Cle(s) Fernet des donnees chiffrees en base, voir app/core/encryption.py
+    DATA_ENCRYPTION_KEY: str = ""
+    # Cloudflare Turnstile (anti-robot)
+    TURNSTILE_SECRET_KEY: str = ""
+    RATE_LIMIT_PER_MINUTE: int = 600
+    SMS_DAILY_LIMIT: int = 500  # plafond global : borne la facture en cas d'abus
+    # Modules sans ecran public (boutique, tuning, partenariats, IFIX AI) : fermes en production.
+    ENABLE_UNRELEASED_API: bool = False
+
+    UPLOAD_DIR: str = "./uploads"
 
     CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
@@ -86,6 +98,18 @@ class Settings(BaseSettings):
         erreurs = []
         if len(self.SECRET_KEY) < 32 or self.SECRET_KEY.startswith(_SECRETS_INTERDITS):
             erreurs.append("SECRET_KEY doit etre unique et faire au moins 32 caracteres")
+        try:
+            keys = [k.strip() for k in self.DATA_ENCRYPTION_KEY.split(",") if k.strip()]
+            if not keys:
+                raise ValueError
+            for k in keys:
+                Fernet(k)
+        except ValueError:
+            erreurs.append("DATA_ENCRYPTION_KEY doit contenir une cle Fernet valide")
+        if not self.TURNSTILE_SECRET_KEY:
+            erreurs.append("TURNSTILE_SECRET_KEY est requis (anti-robot)")
+        if any(o == "*" or not o.startswith("https://") for o in self.CORS_ORIGINS):
+            erreurs.append("CORS_ORIGINS ne doit contenir que des adresses https://")
         if self.DEMO_MODE:
             erreurs.append("DEMO_MODE doit etre desactive")
         if self.DEBUG:

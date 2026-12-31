@@ -16,7 +16,7 @@ Regles :
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -63,7 +63,7 @@ def list_products(
     q: Optional[str] = None,
     category_id: Optional[int] = None,
     make: Optional[str] = None,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=100),
     offset: int = 0,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

@@ -4,6 +4,7 @@ Modèles Seller Portal - Products, Orders, Inventory
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, Text, JSON, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from app.core.encryption import EncryptedJSON, EncryptedText  # noqa: F401
 from app.database import Base
 import enum
 
@@ -172,7 +173,7 @@ class Order(Base):
     total = Column(Integer, nullable=False)
     
     # Shipping
-    shipping_address = Column(JSON, nullable=False)
+    shipping_address = Column(EncryptedJSON, nullable=False)
     shipping_method = Column(String(100), nullable=True)
     tracking_number = Column(String(100), nullable=True)
     

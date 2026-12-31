@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, type Dispatch, type SetStateAction, type ReactNode } from 'react';
 
 import { IS_DEMO } from './runtime';
-import { SESSION_EXPIRED, getPortalSession, setPortalSession } from './apiClient';
+import { SESSION_EXPIRED, getPortalSession, portalApi, setPortalSession } from './apiClient';
 
 // Session persistence: the auth context used to live only in SPA memory, so any
 // page refresh (or returning to the PWA) silently logged the user out and sent
@@ -14,7 +14,7 @@ function readPersistedUser(): User | null {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const u = JSON.parse(raw);
-    // Hors démo, une session sans jeton (ancienne session fictive) ne vaut rien.
+    // Hors démo, une ancienne session fictive ne vaut rien.
     if (!IS_DEMO && u?.role !== 'admin' && !getPortalSession()) return null;
     if (u && typeof u.id === 'string' && typeof u.role === 'string') return u as User;
     return null;
@@ -82,17 +82,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     setPortalSession(null);
     try { localStorage.removeItem('tombily_admin_session'); } catch { /* stockage indisponible */ }
     setUser(null);
     setMechanicProfile(null);
   }, [setUser]);
 
+  const logout = useCallback(() => {
+    if (!IS_DEMO) portalApi('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
+    clearSession();
+  }, [clearSession]);
+
   useEffect(() => {
-    window.addEventListener(SESSION_EXPIRED, logout);
-    return () => window.removeEventListener(SESSION_EXPIRED, logout);
-  }, [logout]);
+    window.addEventListener(SESSION_EXPIRED, clearSession);
+    return () => window.removeEventListener(SESSION_EXPIRED, clearSession);
+  }, [clearSession]);
 
   // Log out cleanly if the session is cleared/changed from another tab.
   useEffect(() => {

@@ -2,7 +2,8 @@
 Application FastAPI principale pour TomoBily
 """
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import FastAPI, Depends, HTTPException, Request, status
+from fastapi import FastAPI, Depends, HTTPException, Path, Query, Request, Response, status
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -14,7 +15,12 @@ from passlib.context import CryptContext
 from app.config import settings
 from app.database import get_db, engine
 from app.models import User, UserRole, ProviderProfile, Job, JobStatus, ServiceRequest, Plan, Subscription
+from app.core import http_security
+from app.core.bot_check import require_human
 from app.core.rate_limit import client_ip, hit
+from app.core.rbac import get_current_user
+from app.core.session import clear_session, decode_token, read_token, session_response
+from app.core.uploads import image_path
 
 # Import seller and tuner routers
 from app.api import seller, tuner
@@ -51,9 +57,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
+http_security.install(app)
 
 
 # ============ Utility Functions ============
@@ -82,73 +89,9 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
-) -> User:
-    """Obtenir l'utilisateur actuel depuis le token JWT"""
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentification requise",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    try:
-        payload = jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        user_id = payload.get("sub")
-        # Jeton d'authentification partielle (2FA en attente) : refuse sur
-        # toutes les routes protegees (identique a app/core/rbac.py).
-        if payload.get("stage") == "2fa":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Second facteur requis"
-            )
-        try:
-            user_id = int(user_id)
-        except (TypeError, ValueError):
-            user_id = None
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token invalide"
-            )
-    except HTTPException:
-        raise
-    except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token invalide"
-        )
-    
-    user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Utilisateur non trouvé"
-        )
-
-    if (user.status or "active") != "active":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Compte désactivé"
-        )
-
-    # Snapshot des attributs : les sessions d'injection de dépendances sont
-    # closes en fin de requête et certains handlers appellent db.commit()
-    # (expire_on_commit=True) ; un objet attaché accédé plus tard (ex.
-    # current_user.role dans rbac.get_current_user, ou req.customer_id !=
-    # user.id après commit dans marketplace.accept_offer) lèverait un
-    # DetachedInstanceError. On renvoie donc une instance User détachée
-    # dont tous les attributs colonnes sont pré-chargés — le handler peut
-    # lire n'importe quel champ sans session. Pour les endpoints qui
-    # MUTENT current_user, utiliser rebind_user() ci-dessous.
-    state = {c.key: getattr(user, c.key) for c in User.__mapper__.column_attrs}
-    # Instance detachee « fully loaded » : __new__ sans passer par __init__
-    # (qui marquerait l'objet pending) + __dict__ pré-rempli => SQLAlchemy
-    # considere tous les attributs comme charges ; aucun refresh apres commit.
-    detached = User.__new__(User)
-    detached.__dict__.update(state)
-    return detached
+def issue_token(user: User, lifetime: Optional[timedelta] = None, stage: str = "full") -> str:
+    """Jeton lie a la version de session du compte : l'incrementer revoque tous les jetons."""
+    return create_access_token({"sub": str(user.id), "stage": stage, "v": user.session_version or 0}, lifetime)
 
 
 def rebind_user(db: Session, current_user: User) -> User:
@@ -179,6 +122,15 @@ class RegisterBody(BaseModel):
 class LoginBody(BaseModel):
     phone: str = Field(min_length=6, max_length=20)
     password: str = Field(min_length=1, max_length=128)
+    captcha_token: Optional[str] = Field(default=None, max_length=2048)
+
+
+class ChallengeBody(BaseModel):
+    code: str = Field(min_length=6, max_length=8, pattern=r"^\d+$")
+
+
+# Verifie quand le compte n'existe pas, pour que la reponse prenne le meme temps.
+_DUMMY_HASH = pwd_context.hash("compte-inexistant")
 
 
 @app.post("/api/v1/auth/register", status_code=status.HTTP_201_CREATED)
@@ -214,7 +166,7 @@ def register(body: RegisterBody, request: Request, db: Session = Depends(get_db)
     db.refresh(user)
     
     # Créer le token
-    access_token = create_access_token(data={"sub": str(user.id), "stage": "full"})
+    access_token = issue_token(user)
     
     return {
         "access_token": access_token,
@@ -229,116 +181,81 @@ def register(body: RegisterBody, request: Request, db: Session = Depends(get_db)
 
 
 @app.post("/api/v1/auth/login")
-def login(body: LoginBody, request: Request, db: Session = Depends(get_db)):
-    """Connexion d'un utilisateur.
+def login(body: LoginBody, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Connexion par mot de passe.
 
-    Si la 2FA est active sur le compte, ne delivre qu'un jeton partiel
-    (stage="2fa") inutilisable sur les routes protegees ; le client doit
-    appeler POST /api/v1/auth/2fa/challenge avec le code SMS ou TOTP.
+    Si la 2FA est active, la session delivree (stage="2fa") ne donne acces qu'a
+    /auth/2fa/sms/send-login et /auth/2fa/challenge.
     """
     hit(f"login:{client_ip(request)}:{body.phone}", 10, 900)
+    hit(f"login-compte:{body.phone}", 50, 3600)
+    require_human(body.captcha_token, client_ip(request))
     user = db.query(User).filter(User.phone == body.phone).first()
-    if not user or not verify_password(body.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Numéro de téléphone ou mot de passe incorrect"
-        )
+    known = verify_password(body.password, user.password_hash if user and user.password_hash.startswith("$2") else _DUMMY_HASH)
+    if not known or not user or not user.password_hash.startswith("$2"):
+        raise HTTPException(status_code=401, detail="Numéro de téléphone ou mot de passe incorrect")
+    if (user.status or "active") != "active":
+        raise HTTPException(status_code=403, detail="Compte désactivé")
 
-    # Mettre à jour last_login
-    user.last_login = datetime.utcnow()
-    db.commit()
+    needs_2fa = user.twofa_method in ("sms", "totp")
+    lifetime = timedelta(minutes=5 if needs_2fa else settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    if not needs_2fa:
+        user.last_login = datetime.utcnow()
+        db.commit()
+    out = {"requires_2fa": needs_2fa, "user": _session_user(user)}
+    if needs_2fa:
+        out["method"] = user.twofa_method
+    return session_response(request, response, out, issue_token(user, lifetime, "2fa" if needs_2fa else "full"), lifetime)
 
-    if user.twofa_method in ("sms", "totp"):
-        # Authentification partielle : premier facteur OK, second requis.
-        partial_token = create_access_token(
-            data={"sub": str(user.id), "stage": "2fa"},
-            expires_delta=timedelta(minutes=5),
-        )
-        return {
-            "access_token": partial_token,
-            "token_type": "bearer",
-            "requires_2fa": True,
-            "method": user.twofa_method,
-            "user": {
-                "id": user.id,
-                "phone": user.phone,
-                "full_name": user.full_name,
-                "role": user.role,
-            },
-        }
 
-    # Créer le token
-    access_token = create_access_token(data={"sub": str(user.id), "stage": "full"})
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "requires_2fa": False,
-        "user": {
-            "id": user.id,
-            "phone": user.phone,
-            "full_name": user.full_name,
-            "role": user.role
-        }
-    }
+def _session_user(u: User) -> dict:
+    return {"id": u.id, "phone": u.phone, "full_name": u.full_name, "role": u.role}
 
 
 @app.post("/api/v1/auth/2fa/challenge")
-def two_fa_challenge(
-    body: dict,
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
-):
-    """Complete l'authentification partielle (2FA) par le second facteur.
-
-    Accepte {"code": "..."} avec un jeton stage="2fa". Delivre un jeton
-    complet uniquement apres verification SMS (code hache) ou TOTP server-side.
-    """
-    from app.api.twofa import consume_sms_code
+def two_fa_challenge(body: ChallengeBody, request: Request, response: Response,
+                     credentials: HTTPAuthorizationCredentials = Depends(security),
+                     db: Session = Depends(get_db)):
+    """Second facteur : echange la session partielle contre une session complete."""
+    from app.api.twofa import consume_sms_code, partial_user
     from app.models import UserTotpSecret
     from app.security import decrypt_secret, verify_totp
 
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Authentification requise")
-    try:
-        payload = jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Token invalide")
-    if payload.get("stage") != "2fa":
-        raise HTTPException(status_code=400, detail="Jeton non applicable (2FA non en attente)")
-    try:
-        user_id = int(payload.get("sub"))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=401, detail="Token invalide")
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if user is None or (user.status or "active") != "active":
-        raise HTTPException(status_code=403, detail="Compte indisponible")
+    user = partial_user(request, credentials, db)
     if user.twofa_method not in ("sms", "totp"):
         raise HTTPException(status_code=400, detail="2FA non active sur ce compte")
-
     hit(f"2fa:{user.id}", 10, 900)
-    code = str(body.get("code") or "").strip()
-    if not code:
-        raise HTTPException(status_code=400, detail="Code requis")
-
     if user.twofa_method == "sms":
-        # Le code de connexion est emis par /auth/2fa/sms/send-login (but 2fa_login).
-        consume_sms_code(db, user, code, "2fa_login")
+        consume_sms_code(db, user, body.code, "2fa_login")
     else:
         rec = db.query(UserTotpSecret).filter(
             UserTotpSecret.user_id == user.id, UserTotpSecret.status == "active").first()
         if not rec:
             raise HTTPException(status_code=400, detail="TOTP non configuré")
-        ok, counter = verify_totp(decrypt_secret(rec.secret_encrypted), code, rec.last_counter)
+        ok, counter = verify_totp(decrypt_secret(rec.secret_encrypted), body.code, rec.last_counter)
         if not ok:
             raise HTTPException(status_code=401, detail="Code invalide ou déjà utilisé")
         rec.last_counter = counter
-        db.commit()
+    user.last_login = datetime.utcnow()
+    db.commit()
+    minutes = settings.OTP_SESSION_DAYS * 1440 if user.role in ("customer", "mechanic") else settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    lifetime = timedelta(minutes=minutes)
+    return session_response(request, response, {"user": _session_user(user)}, issue_token(user, lifetime), lifetime)
 
-    full_token = create_access_token(data={"sub": str(user.id), "stage": "full"})
-    return {"access_token": full_token, "token_type": "bearer", "user": {
-        "id": user.id, "phone": user.phone, "full_name": user.full_name, "role": user.role}}
+
+@app.post("/api/v1/auth/logout", status_code=204)
+def logout(response: Response, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Revoque les sessions du compte sur tous les appareils."""
+    fresh = rebind_user(db, current_user)
+    fresh.session_version = (fresh.session_version or 0) + 1
+    db.commit()
+    clear_session(response)
+
+
+@app.get("/api/v1/images/{name}")
+def get_image(name: str = Path(max_length=40)):
+    return FileResponse(image_path(name), media_type="image/jpeg",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 # ============ User Endpoints ============
@@ -445,8 +362,8 @@ def get_providers(
     verified: Optional[bool] = None,
     online: Optional[bool] = None,
     min_rating: Optional[float] = None,
-    skip: int = 0,
-    limit: int = 20,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=50),
     db: Session = Depends(get_db)
 ):
     """Obtenir la liste des providers avec filtres"""
@@ -531,10 +448,10 @@ def get_provider_by_slug(slug: str, db: Session = Depends(get_db)):
 @app.post("/api/v1/providers", status_code=status.HTTP_201_CREATED)
 def create_provider_profile(
     type: str,
-    slug: str,
-    name: str,
-    bio: Optional[str] = None,
-    city: str = "Casablanca",
+    slug: str = Query(min_length=2, max_length=100, pattern=r"^[a-z0-9-]+$"),
+    name: str = Query(min_length=2, max_length=200),
+    bio: Optional[str] = Query(None, max_length=2000),
+    city: str = Query("Casablanca", max_length=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -578,8 +495,8 @@ def create_provider_profile(
 def get_jobs(
     status: Optional[str] = None,
     current_user: User = Depends(get_current_user),
-    skip: int = 0,
-    limit: int = 20,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=50),
     db: Session = Depends(get_db)
 ):
     """Obtenir la liste des jobs de l'utilisateur"""
@@ -705,8 +622,6 @@ def update_job_status(
 def close_job(
     job_id: int,
     final_amount: int,
-    before_photos: List[str] = [],
-    after_photos: List[str] = [],
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -733,8 +648,6 @@ def close_job(
     job.status = JobStatus.COMPLETED
     job.completed_at = datetime.utcnow()
     job.final_amount = final_amount
-    job.before_photos = before_photos
-    job.after_photos = after_photos
     
     # Mettre à jour les stats du provider
     provider = job.provider
@@ -856,16 +769,18 @@ def health_check():
 from app.api import global_config as _gc
 app.include_router(_gc.router, prefix="/api/v1", tags=["Global Config"])
 
-# Include Seller and Tuner routers
-app.include_router(seller.router, prefix="/api/v1", tags=["Seller Portal"])
+# Modules sans ecran public : fermes en production pour reduire la surface d'attaque.
+if not settings.is_production or settings.ENABLE_UNRELEASED_API:
+    app.include_router(seller.router, prefix="/api/v1", tags=["Seller Portal"])
+    app.include_router(ifix_ai.router)
+    app.include_router(tuner.router, prefix="/api/v1", tags=["Tuner Portal"])
+    app.include_router(partnerships.router, prefix="/api/v1", tags=["Partnerships"])
+    app.include_router(mechstore.router, prefix="/api/v1", tags=["Mechanic Store"])
+
 app.include_router(marketplace.router)
-app.include_router(ifix_ai.router)
-app.include_router(tuner.router, prefix="/api/v1", tags=["Tuner Portal"])
 app.include_router(_admin.router)
 app.include_router(twofa.router)
 app.include_router(otp_auth.router)
-app.include_router(partnerships.router, prefix="/api/v1", tags=["Partnerships"])
-app.include_router(mechstore.router, prefix="/api/v1", tags=["Mechanic Store"])
 app.include_router(customer_dashboard.router)
 
 
@@ -875,5 +790,5 @@ def root():
     return {
         "message": "Bienvenue sur l'API TomoBily",
         "version": settings.APP_VERSION,
-        "docs": "/docs"
+        "status": "ok"
     }

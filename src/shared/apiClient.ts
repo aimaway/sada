@@ -1,10 +1,11 @@
 // Client API partagé pour les portails TomoBily (customer/mécanicien…).
 // Réutilise le même schéma de session que src/admin/apiClient.ts mais avec une
 // clé localStorage distincte alimentée par l'écran de connexion.
-import { API_BASE, IS_DEMO } from './runtime';
+import { API_BASE, IS_DEMO, WEB_HEADERS } from './runtime';
 
+// Affichage uniquement : le jeton est dans un cookie que JavaScript ne peut pas lire,
+// et l'API revérifie les droits à chaque requête.
 export interface PortalSession {
-  token: string;
   user: { id: string; full_name: string; role: string };
 }
 
@@ -23,17 +24,14 @@ export function setPortalSession(s: PortalSession | null) {
  * - Network failure / 404 / 5xx → realistic demo data (shared/demoFallback).
  * - 401/403 still throws (auth must stay honest).
  */
-export async function portalApi<T = any>(path: string, opts: { method?: string; body?: any; token?: string } = {}): Promise<T> {
-  const token = opts.token ?? getPortalSession()?.token;
+export async function portalApi<T = any>(path: string, opts: { method?: string; body?: any } = {}): Promise<T> {
   let res: Response | null = null;
   let networkError: any = null;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method: opts.method || 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: WEB_HEADERS,
+      credentials: 'include',
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch (e) {
@@ -55,7 +53,7 @@ export async function portalApi<T = any>(path: string, opts: { method?: string; 
   }
 
   if (!res.ok) {
-    if (res.status === 401 && !IS_DEMO && !opts.token && token) window.dispatchEvent(new Event(SESSION_EXPIRED));
+    if (res.status === 401 && !IS_DEMO && getPortalSession() && !path.includes('/auth/')) window.dispatchEvent(new Event(SESSION_EXPIRED));
     let detail: any = `Erreur ${res.status}`;
     try { const j = await res.json(); detail = (typeof j.detail === 'string' || (j.detail && typeof j.detail === 'object' && !Array.isArray(j.detail))) ? j.detail
       : Array.isArray(j.detail) ? 'Certaines informations sont invalides.' : detail; } catch {}
