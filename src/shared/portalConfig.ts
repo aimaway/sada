@@ -38,7 +38,8 @@ const customerSections: PortalMenuSection[] = [
     title: 'Mes demandes & offres',
     color: 'bg-emerald-100 text-emerald-600',
     items: [
-      { id: 'home', label: 'Nouvelle demande', route: '/customer/home', icon: LayoutDashboard },
+      { id: 'home', label: 'Accueil', route: '/customer/home', icon: LayoutDashboard },
+      { id: 'new', label: 'Nouvelle demande', route: '/customer/new-request', icon: Wrench },
       { id: 'offers', label: 'Offres reçues', route: '/customer/offers', icon: Inbox },
       { id: 'ifix', label: 'IFIX AI — diagnostic', route: '/customer/ifix', icon: AlertTriangle },
       { id: 'tracking', label: 'Suivi en direct', route: '/customer/tracking', icon: Wrench },

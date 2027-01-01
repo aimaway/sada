@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, MapPin, Camera, CheckCircle2, TrendingUp, AlertCircle, Info, CheckCircle, AlertTriangle, Send } from 'lucide-react';
 import { IntentTiles } from './IntentTiles';
+import { useApp, resolveDemoIdentity } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { createRequest } from '../ifix/marketApi';
+import { categoryForScenarioSlug } from '../ifix/ifixStore';
 import {
   SCENARIOS,
   FAMILIES,
@@ -36,6 +40,13 @@ export const NewRequestEnhanced: React.FC = () => {
   const [vehicleType, setVehicleType] = useState('Voiture');
   const [formData, setFormData] = useState<Record<string, any>>({});
 
+  const user = resolveDemoIdentity(useApp().user);
+  const [vehicle, setVehicle] = useState('');
+  const [location, setLocation] = useState('');
+  const [serviceMode, setServiceMode] = useState<'at_garage' | 'at_home' | 'roadside'>('at_garage');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
   const vehicleTypes = ['Voiture', 'Moto', 'Scooter', 'Utilitaire'];
 
   const handleScenarioSelect = (scenario: Scenario) => {
@@ -48,8 +59,29 @@ export const NewRequestEnhanced: React.FC = () => {
     setFormData((prev) => ({ ...prev, [fieldName]: value }));
   };
 
-  const handleSubmit = () => {
-    // In production, the payload would be sent to the backend API here.
+  const handleSubmit = async () => {
+    if (!selectedScenario) return;
+    const details = selectedScenario.fields
+      .filter((f): f is Exclude<Field, { type: 'note' }> => f.type !== 'note')
+      .map((f) => {
+        const v = formData[f.name];
+        const text = Array.isArray(v) ? v.join(', ') : v === true ? 'Oui' : v;
+        return text ? `${f.label} : ${text}` : '';
+      })
+      .filter(Boolean);
+    setBusy(true); setError(null);
+    const res = await createRequest({
+      customer_id: user?.id ?? '', customer_name: user?.full_name ?? '',
+      vehicle_type: vehicleType, vehicle_summary: [vehicleType, vehicle.trim()].filter(Boolean).join(' '),
+      category_id: !IS_DEMO && selectedScenario.slug === 'inspect' ? '9'
+        : categoryForScenarioSlug(selectedScenario.slug, `${selectedScenario.title} ${description}`),
+      description: [`Service demandé : ${selectedScenario.title}`, ...details, description.trim()].filter(Boolean).join('\n'),
+      urgency: selectedScenario.mode === 'urgent' ? 'urgent' : 'normal',
+      preferred_time: 'Dès que possible', location: location.trim(), service_mode: serviceMode,
+      budget: price ? Number(price) : null,
+    });
+    setBusy(false);
+    if (!res.ok) { setError(res.error ?? 'Envoi impossible. Réessayez.'); return; }
     navigate('/customer/offers');
   };
 
@@ -75,7 +107,7 @@ export const NewRequestEnhanced: React.FC = () => {
 
         <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
           {/* Intent Tiles */}
-          <IntentTiles />
+          {IS_DEMO && <IntentTiles />}
 
           {/* Vehicle Type */}
           <div className="bg-white rounded-2xl p-6 border border-slate-200">
@@ -262,11 +294,11 @@ export const NewRequestEnhanced: React.FC = () => {
               className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-slate-900 focus:border-transparent outline-none resize-none text-slate-900 placeholder-slate-400"
               rows={4}
             />
-            <button className="w-full mt-4 p-6 border-2 border-dashed border-slate-300 rounded-xl hover:border-slate-900 transition-colors">
+            {IS_DEMO && <button className="w-full mt-4 p-6 border-2 border-dashed border-slate-300 rounded-xl hover:border-slate-900 transition-colors">
               <Camera className="w-8 h-8 mx-auto text-slate-400 mb-2" />
               <p className="text-sm font-medium text-slate-700">Ajouter des photos</p>
               <p className="text-xs text-slate-500 mt-1">Jusqu'à 5 photos</p>
-            </button>
+            </button>}
           </div>
 
           {/* Flow */}
@@ -322,6 +354,25 @@ export const NewRequestEnhanced: React.FC = () => {
         </div>
 
         <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 space-y-4">
+            <label className="block text-sm font-medium text-slate-700">Marque, modèle et année
+              <input type="text" value={vehicle} onChange={(e) => setVehicle(e.target.value)} placeholder="Ex. Dacia Logan 2019" maxLength={120}
+                className="mt-1.5 w-full p-3 border border-slate-300 rounded-xl" />
+            </label>
+            <label className="block text-sm font-medium text-slate-700">Quartier et adresse *
+              <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Ex. Maârif, Casablanca, 12 rue…" maxLength={300}
+                className="mt-1.5 w-full p-3 border border-slate-300 rounded-xl" />
+              <span className="block mt-1 text-xs font-normal text-slate-500">L’adresse complète n’est transmise qu’au professionnel que vous choisissez.</span>
+            </label>
+            <label className="block text-sm font-medium text-slate-700">Lieu de l’intervention
+              <select value={serviceMode} onChange={(e) => setServiceMode(e.target.value as typeof serviceMode)} className="mt-1.5 w-full p-3 border border-slate-300 rounded-xl bg-white">
+                <option value="at_garage">Au garage</option>
+                <option value="at_home">À mon adresse</option>
+                <option value="roadside">En panne sur la route</option>
+              </select>
+            </label>
+          </div>
+
           {/* Price Input */}
           <div className="bg-white rounded-2xl p-6 border border-slate-200">
             <div className="flex items-center justify-between mb-4">
@@ -416,6 +467,8 @@ export const NewRequestEnhanced: React.FC = () => {
             </div>
           </div>
 
+          {error && <p role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{error}</p>}
+
           {/* Navigation */}
           <div className="flex gap-3">
             <button
@@ -426,11 +479,11 @@ export const NewRequestEnhanced: React.FC = () => {
             </button>
             <button
               onClick={handleSubmit}
-              disabled={!price}
+              disabled={!price || location.trim().length < 3 || busy}
               className="flex-1 py-4 bg-slate-900 text-white rounded-xl font-semibold hover:bg-slate-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               <Send className="w-5 h-5" />
-              Envoyer
+              {busy ? 'Envoi…' : 'Envoyer'}
             </button>
           </div>
         </div>

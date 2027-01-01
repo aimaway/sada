@@ -1,1 +1,16 @@
+node_modules
 dist/
+.next/
+__pycache__/
+*.pyc
+*.db
+*.log
+.env
+.env.local
+prod.env
+.venv/
+venv/
+backend/uploads/
+shots/
+scripts/verify-results.json
+dist-live/

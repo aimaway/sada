@@ -74,10 +74,10 @@ export const CustomerDashboard: React.FC = () => {
     return () => { alive = false; };
   }, []);
 
-  const firstName = (data?.profile.display_name || user?.full_name || '').split(' ')[0] || '';
-  const vehicles = data?.profile.vehicles ?? [];
+  const firstName = (data?.profile?.display_name || user?.full_name || '').split(' ')[0] || '';
+  const vehicles = data?.profile?.vehicles ?? [];
   const primaryVehicle = vehicles[0];
-  const points = data?.profile.loyalty_points ?? 0;
+  const points = data?.profile?.loyalty_points ?? 0;
   const tierIdx = TIERS.reduce((acc, t, i) => (points >= t.min ? i : acc), 0);
   const currentTier = TIERS[tierIdx];
   const nextTier = TIERS[tierIdx + 1] ?? null;
@@ -86,10 +86,10 @@ export const CustomerDashboard: React.FC = () => {
     : 100;
 
   const stats = [
-    { label: 'Demandes actives', value: data?.stats.active_requests, to: '/customer/requests', icon: <ClipboardList className="w-5 h-5" /> },
-    { label: 'Offres reçues', value: data?.stats.offers_received, to: '/customer/offers', icon: <Sparkles className="w-5 h-5" /> },
-    { label: 'RDV à venir', value: data?.stats.upcoming_bookings, to: '/customer/maintenance', icon: <CalendarClock className="w-5 h-5" /> },
-    { label: 'Total dépensé', value: data ? fmtMAD(data.stats.total_spent_centimes) : undefined, to: '/customer/orders', icon: <Receipt className="w-5 h-5" />, money: true },
+    { label: 'Demandes actives', value: data?.stats?.active_requests, to: '/customer/requests', icon: <ClipboardList className="w-5 h-5" /> },
+    { label: 'Offres reçues', value: data?.stats?.offers_received, to: '/customer/offers', icon: <Sparkles className="w-5 h-5" /> },
+    { label: 'RDV à venir', value: data?.stats?.upcoming_bookings, to: '/customer/maintenance', icon: <CalendarClock className="w-5 h-5" /> },
+    { label: 'Total dépensé', value: data?.stats ? fmtMAD(data.stats.total_spent_centimes) : undefined, to: '/customer/orders', icon: <Receipt className="w-5 h-5" />, money: true },
   ];
 
   const quickActions = [
@@ -107,7 +107,7 @@ export const CustomerDashboard: React.FC = () => {
           <h1 className="text-xl md:text-2xl font-bold text-slate-900">Bonjour{firstName ? `, ${firstName}` : ''} 👋</h1>
           <p className="text-sm text-slate-500">
             {primaryVehicle ? `${primaryVehicle.make ?? ''} ${primaryVehicle.model ?? ''} ${primaryVehicle.year ?? ''}`.trim() : 'Aucun véhicule enregistré'}
-            {data?.profile.city ? ` · ${data.profile.city}` : ''}
+            {data?.profile?.city ? ` · ${data.profile?.city}` : ''}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -212,7 +212,7 @@ export const CustomerDashboard: React.FC = () => {
             <div className="h-24 bg-slate-50 rounded-xl animate-pulse" />
           ) : error ? (
             <p className="text-sm text-slate-500">{error}. <button onClick={() => window.location.reload()} className="text-blue-600 font-medium hover:underline">Réessayer</button></p>
-          ) : ((data?.recent_requests.length ?? 0) + (data?.recent_jobs.length ?? 0) + (data?.recent_orders.length ?? 0)) === 0 ? (
+          ) : ((data?.recent_requests?.length ?? 0) + (data?.recent_jobs?.length ?? 0) + (data?.recent_orders?.length ?? 0)) === 0 ? (
             <div className="text-center py-6">
               <p className="text-sm text-slate-500 mb-3">Votre activité apparaîtra ici : demandes, offres, RDV et commandes.</p>
               <button onClick={() => navigate('/customer/new-request')} className="text-sm font-semibold text-blue-600 hover:underline">Créer ma première demande</button>

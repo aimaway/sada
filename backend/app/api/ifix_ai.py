@@ -7,7 +7,7 @@ Moteur de regles local ETIQUETE comme tel (pas de faux LLM, pas de facturation r
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -362,13 +362,13 @@ def safety_guidance(q: str, db: Session = Depends(get_db),
 
 
 @router.get("/recommend-providers")
-def recommend_providers(category_id: str, limit: int = 6,
+def recommend_providers(category_id: str, limit: int = Query(6, ge=1, le=20),
                         db: Session = Depends(get_db),
                         user: User = Depends(get_current_user)):
     """Providers REELS approuves pertinents ; <5 si peu de correspondances (rien d'invente)."""
     ensure_ifix_tables(db)
     providers = db.query(ProviderProfile).filter(
-        ProviderProfile.verification_status == "approved").all()
+        ProviderProfile.verification_status.in_(("approved", "verified"))).all()
     scored = []
     for p in providers:
         tags = set((p.specialties or []) + (p.services or []))

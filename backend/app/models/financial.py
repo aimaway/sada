@@ -4,6 +4,7 @@ Modèles Financiers - Transactions, Commissions, Payouts
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, Text, JSON, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from app.core.encryption import EncryptedJSON, EncryptedText  # noqa: F401
 from app.database import Base
 import enum
 
@@ -150,7 +151,7 @@ class Payout(Base):
     
     # Method
     payout_method = Column(SQLEnum(PaymentMethod), nullable=False)
-    payout_details = Column(JSON, nullable=False)  # {bank_account, phone_number, etc.}
+    payout_details = Column(EncryptedJSON, nullable=False)  # {bank_account, phone_number, etc.}
     
     # Status
     status = Column(SQLEnum(PayoutStatus), default=PayoutStatus.REQUESTED)
@@ -258,7 +259,7 @@ class PaymentProvider(Base):
     
     # Credentials (encrypted in production)
     api_key = Column(String(500), nullable=True)
-    api_secret = Column(String(500), nullable=True)
+    api_secret = Column(EncryptedText, nullable=True)
     merchant_id = Column(String(100), nullable=True)
     
     # Settings
@@ -292,7 +293,7 @@ class PayoutMethod(Base):
     is_verified = Column(Boolean, default=False)
     
     # Details (encrypted in production)
-    account_details = Column(JSON, nullable=False)  # {bank_name, account_number, etc.}
+    account_details = Column(EncryptedJSON, nullable=False)  # {bank_name, account_number, etc.}
     
     # Limits
     min_payout = Column(Integer, nullable=True)

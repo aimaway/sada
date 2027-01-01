@@ -16,7 +16,7 @@ Regles :
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -63,7 +63,7 @@ def list_products(
     q: Optional[str] = None,
     category_id: Optional[int] = None,
     make: Optional[str] = None,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=100),
     offset: int = 0,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -254,12 +254,10 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
 
     # Idempotence : retry sur la meme cle -> meme commande
     if body.idempotency_key:
-        from sqlalchemy import text as _t
-        existing = db.execute(_t(
-            "SELECT id FROM orders WHERE extra_idempotency_key = :k AND customer_id = :u",
-            {"k": body.idempotency_key, "u": user.id})).fetchone() if _has_idem_col(db) else None
+        existing = db.query(Order).filter(Order.extra_idempotency_key == body.idempotency_key,
+                                          Order.customer_id == user.id).first()
         if existing:
-            return {"ok": True, "order_id": existing[0], "replayed": True}
+            return {"ok": True, "order_id": existing.id, "replayed": True}
 
     lines, subtotal, errors = _price_lines(body, db)
     if errors:
@@ -352,15 +350,6 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
         "payment_simulated": True,
         "note": "Commande créée. Paiement NON effectué : la finalisation dépend du moyen de paiement (simulé en démo).",
     }
-
-
-def _has_idem_col(db: Session) -> bool:
-    from sqlalchemy import text as _t
-    try:
-        cols = {r[1] for r in db.execute(_t("PRAGMA table_info(orders)"))}
-        return "extra_idempotency_key" in cols
-    except Exception:
-        return False
 
 
 def ensure_store_columns(db: Session):
@@ -498,6 +487,8 @@ def cancel_order(order_id: int, user: User = Depends(get_current_user), db: Sess
     cur = o.status.value if hasattr(o.status, "value") else str(o.status)
     if cur not in ("pending", "confirmed"):
         raise HTTPException(status_code=409, detail=f"Annulation impossible à l'état « {cur} ».")
+    if o.payment_status == PaymentStatus.COMPLETED:
+        raise HTTPException(status_code=409, detail="Commande déjà payée : contactez le support pour un remboursement.")
     try:
         for i in db.query(OrderItem).filter(OrderItem.order_id == o.id).all():
             p = db.query(Product).filter(Product.id == i.product_id).with_for_update().scalar()

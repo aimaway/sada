@@ -19,8 +19,13 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # to 'target_metadata'
-from app.models import global_config
+import app.models  # noqa: F401
+import app.models.global_config  # noqa: F401
+import app.api.ifix_ai  # noqa: F401
+from app.config import settings
 from app.database import Base
+
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

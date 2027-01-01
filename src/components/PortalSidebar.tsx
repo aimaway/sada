@@ -3,6 +3,7 @@ import { useToast } from '../shared/notify';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { getPortalConfig } from '../shared/portalConfig';
+import { IS_DEMO, isRouteLive } from '../shared/runtime';
 import {
   ArrowLeft, ChevronRight, LogOut, Trash2, Menu, X, Settings,
 } from 'lucide-react';
@@ -67,18 +68,21 @@ export function PortalSidebar({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <button
+        {isRouteLive(config.landingRoute) && <button
           onClick={() => { setOpen(false); navigate(config.landingRoute); }}
           className="mt-4 flex w-full items-center justify-between rounded-xl bg-white/15 px-3 py-2 text-left text-sm font-medium hover:bg-white/25"
         >
           <span>{config.landingLabel}</span>
           <ChevronRight className="h-4 w-4" />
-        </button>
+        </button>}
       </div>
 
       {/* Navigation sections */}
       <nav className="flex-1 overflow-y-auto px-3 py-4">
-        {config.sections.map((section) => (
+        {config.sections
+          .map((s) => ({ ...s, items: s.items.filter((i) => isRouteLive(i.route)) }))
+          .filter((s) => s.items.length > 0)
+          .map((section) => (
           <div key={section.id} className="mb-5">
             <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
               {section.title}
@@ -124,7 +128,7 @@ export function PortalSidebar({
           <LogOut className="h-4 w-4" />
           Déconnexion
         </button>
-        <button
+        {IS_DEMO && <button
           onClick={() => {
             if (confirm('Êtes-vous sûr de vouloir supprimer votre compte ?')) {
               toast('Compte supprimé (simulation)');
@@ -135,7 +139,7 @@ export function PortalSidebar({
         >
           <Trash2 className="h-4 w-4" />
           Supprimer mon compte
-        </button>
+        </button>}
       </div>
     </div>
   );

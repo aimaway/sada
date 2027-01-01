@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
+import { PhoneLogin } from '../shared/PhoneLogin';
+import { IS_DEMO } from '../shared/runtime';
 import { Button, Card, Avatar, StarRating, PriceDisplay, EmptyState } from '../shared/components';
 import MechanicStoreScreen from '../components/MechanicStore';
 import { ArrowLeft, Power, PowerOff, Wrench, Wallet, TrendingUp, TrendingDown, ShoppingBag, XCircle, MapPin, Clock, CheckCircle2, Navigation, MessageCircle, Phone, AlertTriangle, ChevronRight, Star } from 'lucide-react';
 
 export function MechanicLogin() {
+  return IS_DEMO ? <DemoMechanicLogin /> : <PhoneLogin role="mechanic" />;
+}
+
+function DemoMechanicLogin() {
   const { setUser, setMechanicProfile } = useApp();
   const navigate = useNavigate();
   const [phone, setPhone] = useState('');

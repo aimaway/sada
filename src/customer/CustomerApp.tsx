@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
+import { PhoneLogin } from '../shared/PhoneLogin';
+import { IS_DEMO } from '../shared/runtime';
 import { Button, Card, Avatar, StarRating, PriceDisplay, CountdownTimer, EmptyState } from '../shared/components';
 import { ArrowLeft, Plus, MapPin, Camera, Clock, Star, MessageCircle, Phone, Navigation, CheckCircle2, XCircle, Wrench, Car, ShoppingBag, Bell, AlertTriangle } from 'lucide-react';
 
 export function CustomerLogin() {
+  return IS_DEMO ? <DemoCustomerLogin /> : <PhoneLogin role="customer" />;
+}
+
+function DemoCustomerLogin() {
   const { setUser } = useApp();
   const navigate = useNavigate();
   const [phone, setPhone] = useState('');

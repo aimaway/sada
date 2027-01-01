@@ -1,12 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, resolveDemoIdentity } from '../shared/context';
 import { Card, Button, StatusBadge, EmptyState } from '../shared/components';
 import { IfixMascot } from './IfixMascot';
 import {
-  getRequest, offersForRequest, submitOffer, subscribeMarket, getProvider,
+  getRequest, offersForRequest, getProvider,
   MarketplaceRequest,
 } from './ifixStore';
+import { submitOffer, useMarketSync } from './marketApi';
 
 // ============================================
 // PROVIDER — request detail + offer form
@@ -30,9 +31,8 @@ export function RequestOfferDetail() {
   const providerId = identity?.id ?? 'u_m1';
   const provider = getProvider(providerId);
 
-  const [, tick] = useState(0);
-  useEffect(() => subscribeMarket(() => tick(t => t + 1)), []);
-  const req: MarketplaceRequest | undefined = useMemo(() => (id ? getRequest(id) : undefined), [id, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { loading } = useMarketSync();
+  const req: MarketplaceRequest | undefined = (id ? getRequest(id) : undefined);
 
   const [price, setPrice] = useState('');
   const [message, setMessage] = useState('');
@@ -43,6 +43,7 @@ export function RequestOfferDetail() {
   const [success, setSuccess] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  if (!req && loading) return <p className="p-4 text-sm text-slate-500">Chargement…</p>;
   if (!req) {
     return (
       <EmptyState icon="🔍" title="Demande introuvable" description="Elle a peut-être expiré ou été annulée."
@@ -55,10 +56,10 @@ export function RequestOfferDetail() {
   const myExisting = offersForRequest(req.id).find(o => o.provider_id === providerId && o.status === 'active');
   const competingOffers = offersForRequest(req.id).filter(o => o.status === 'active' && o.provider_id !== providerId).length;
 
-  const doSubmit = () => {
+  const doSubmit = async () => {
     setError(null);
     setBusy(true);
-    const res = submitOffer({
+    const res = await submitOffer({
       request_id: req.id,
       provider_id: providerId,
       price: parseInt(price, 10),

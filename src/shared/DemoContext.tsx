@@ -1,3 +1,4 @@
+import { IS_DEMO } from './runtime';
 import React, { createContext, useContext, useState, ReactNode } from 'react';
 
 interface DemoContextType {
@@ -11,6 +12,7 @@ const DemoContext = createContext<DemoContextType | undefined>(undefined);
 // same data source. Default = demo ON (offline-friendly).
 const DEMO_KEY = 'tomobily_demo_mode';
 function readDemoFlag(): boolean {
+  if (!IS_DEMO) return false;
   try { return localStorage.getItem(DEMO_KEY) !== 'live'; } catch { return true; }
 }
 

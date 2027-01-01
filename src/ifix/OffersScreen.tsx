@@ -1,12 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { Card, Button, StatusBadge, EmptyState } from '../shared/components';
 import { IfixMascot } from './IfixMascot';
 import {
-  listRequestsForCustomer, offersForRequest, getRequest, subscribeMarket,
-  acceptOffer, cancelRequest, MarketplaceRequest, ProviderOffer, marketState,
+  listRequestsForCustomer, offersForRequest, jobsForCustomer, MarketplaceRequest, ProviderOffer,
 } from './ifixStore';
+import { acceptOffer, cancelRequest, useMarketSync } from './marketApi';
+import { JobContactCard } from './JobCards';
 
 // ============================================
 // OFFERS SCREEN v2 — live, inDrive-style comparison
@@ -33,36 +34,34 @@ function timeAgo(iso: string): string {
 
 export function OffersScreen({ initialRequestId }: { initialRequestId?: string }) {
   const navigate = useNavigate();
-  const [, forceTick] = useState(0);
   const [expandedReq, setExpandedReq] = useState<string | null>(initialRequestId ?? null);
   const [confirmAccept, setConfirmAccept] = useState<ProviderOffer | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => subscribeMarket(() => forceTick(t => t + 1)), []);
+  const { loading, error } = useMarketSync();
 
   const { user } = useApp();
   const customerId = user?.id ?? 'u_c1';
-  const requests = useMemo(() => listRequestsForCustomer(customerId), [customerId]);
-  // Re-read on every tick to reflect live changes
-  const liveRequests = requests.map(r => getRequest(r.id)!);
+  const liveRequests = listRequestsForCustomer(customerId);
+  const jobs = jobsForCustomer(customerId);
 
   const showToast = (kind: 'ok' | 'err', msg: string) => {
     setToast({ kind, msg });
     setTimeout(() => setToast(null), 4000);
   };
 
-  const doAccept = (offer: ProviderOffer) => {
+  const doAccept = async (offer: ProviderOffer) => {
     setBusy(true);
-    const res = acceptOffer(offer.id, customerId);
+    const res = await acceptOffer(offer.id, customerId);
     setBusy(false);
     setConfirmAccept(null);
     if (!res.ok) showToast('err', res.error ?? 'Erreur');
-    else showToast('ok', `Offre de ${offer.provider_name} acceptée pour ${offer.price} MAD — RDV confirmé (${offer.availability}).`);
+    else showToast('ok', `Offre de ${offer.provider_name} acceptée pour ${offer.price} MAD. Appelez-le pour fixer le rendez-vous.`);
   };
 
-  const doCancel = (req: MarketplaceRequest) => {
-    const res = cancelRequest(req.id, customerId);
+  const doCancel = async (req: MarketplaceRequest) => {
+    const res = await cancelRequest(req.id, customerId);
     if (!res.ok) showToast('err', res.error ?? 'Erreur');
     else showToast('ok', 'Demande annulée.');
   };
@@ -81,12 +80,15 @@ export function OffersScreen({ initialRequestId }: { initialRequestId?: string }
         <IfixMascot state={liveRequests.some(r => r.offer_count > 0 && r.status === 'offered') ? 'success' : 'connecting'} size={40} />
         <div className="flex-1">
           <h2 className="font-bold text-slate-900">Mes demandes & offres</h2>
-          <p className="text-xs text-slate-500">Mise à jour en temps réel (sondage 3 s) — {aiLinkedCount > 0 ? `${aiLinkedCount} demande(s) issue(s) d’une session IFIX AI` : 'directes, sans IA si vous le souhaitez'}</p>
+          <p className="text-xs text-slate-500">Mise à jour automatique — {aiLinkedCount > 0 ? `${aiLinkedCount} demande(s) issue(s) d’une session IFIX AI` : 'directes, sans IA si vous le souhaitez'}</p>
         </div>
         <Button size="sm" onClick={() => navigate('/customer/new-request')}>+ Nouvelle</Button>
       </div>
 
-      {liveRequests.length === 0 && (
+      {error && <p role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {loading && <p className="text-sm text-slate-500">Chargement de vos demandes…</p>}
+
+      {!loading && !error && liveRequests.length === 0 && (
         <EmptyState icon="📭" title="Aucune demande" description="Créez une demande de service pour recevoir des offres de professionnels proches de chez vous." action={<Button onClick={() => navigate('/customer/new-request')}>Créer une demande</Button>} />
       )}
 
@@ -119,7 +121,7 @@ export function OffersScreen({ initialRequestId }: { initialRequestId?: string }
             {expanded && (
               <div className="border-t border-slate-100 p-4 space-y-3 bg-slate-50/50">
                 <p className="text-sm text-slate-700 whitespace-pre-line">{req.description}</p>
-                <p className="text-xs text-slate-500">Éligibilité : {req.eligible_provider_ids.length} professionnel(s) pertinent(s) notifié(s) — votre adresse exacte n’est partagée qu’après acceptation.</p>
+                <p className="text-xs text-slate-500">{req.eligible_provider_ids.length > 0 ? `${req.eligible_provider_ids.length} professionnel(s) prévenu(s)` : 'Nous cherchons un professionnel pour vous'} — votre adresse exacte n’est partagée qu’après acceptation.</p>
 
                 {offers.length === 0 && (
                   <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center">
@@ -138,14 +140,14 @@ export function OffersScreen({ initialRequestId }: { initialRequestId?: string }
                           {o.verified && <span className="text-[10px] bg-blue-50 text-blue-600 rounded-full px-1.5 py-0.5 font-semibold">✓ Vérifié</span>}
                           {idx === 0 && o.status === 'active' && <span className="text-[10px] bg-emerald-100 text-emerald-700 rounded-full px-1.5 py-0.5 font-semibold">Meilleur prix</span>}
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5">★ {o.rating.toFixed(1)} • {o.jobs_done} jobs • répond en ~{Math.max(2, Math.round(30 / (o.rating || 3)))} min</p>
+                        <p className="text-xs text-slate-500 mt-0.5">{o.rating > 0 ? `★ ${o.rating.toFixed(1)} • ` : 'Nouveau • '}{o.jobs_done} intervention(s)</p>
                       </div>
                       <div className="text-right">
                         <div className="font-extrabold text-slate-900">{o.price} MAD</div>
                         <div className="text-[11px] text-slate-500">{o.availability}</div>
                       </div>
                     </div>
-                    <p className="text-xs text-slate-600 mt-2">{o.message}</p>
+                    <p className="text-xs text-slate-600 mt-2 whitespace-pre-line">{o.message}</p>
                     <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] text-slate-500">
                       {o.includes_parts && <span className="bg-slate-100 rounded-full px-2 py-0.5">Pièces incluses</span>}
                       {o.warranty_days > 0 && <span className="bg-slate-100 rounded-full px-2 py-0.5">Garantie {o.warranty_days} j</span>}
@@ -156,11 +158,13 @@ export function OffersScreen({ initialRequestId }: { initialRequestId?: string }
                         <Button size="sm" onClick={() => setConfirmAccept(o)}>Accepter cette offre</Button>
                       )}
                       {o.status === 'accepted' && (
-                        <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">✓ Intervention planifiée — rendez-vous : {o.availability}</span>
+                        <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">✓ Offre retenue</span>
                       )}
                     </div>
                   </div>
                 ))}
+
+                {jobs.filter(j => j.request_id === req.id).map(j => <JobContactCard key={j.id} job={j} />)}
 
                 {(req.status === 'open' || req.status === 'offered') && (
                   <div className="flex justify-end pt-1">

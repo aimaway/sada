@@ -4,7 +4,8 @@ vérifications KYC, litiges, modération et paramètres plateforme.
 
 Tous les endpoints exigent le rôle "admin" (RBAC require_role).
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func as sa_func
 from typing import Optional, List
@@ -25,6 +26,25 @@ def get_password_hash(password: str) -> str:
     return CryptContext(schemes=["bcrypt"], deprecated="auto").hash(
         password.encode("utf-8")[:72].decode("utf-8", errors="ignore")
     )
+
+
+class UserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=255)
+    email: Optional[EmailStr] = None
+    language: Optional[str] = Field(default=None, pattern="^(fr|ar|en)$")
+    role: Optional[str] = None
+
+
+class ProviderUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    bio: Optional[str] = Field(default=None, max_length=2000)
+    city: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    specialties: Optional[List[str]] = Field(default=None, max_length=20)
+    hourly_rate_min: Optional[int] = Field(default=None, ge=0)
+    service_radius_km: Optional[int] = Field(default=None, ge=0, le=500)
+    badges: Optional[List[str]] = Field(default=None, max_length=20)
 
 
 def _uid(user: User) -> int:
@@ -246,7 +266,7 @@ def create_user(
     phone = (payload.get("phone") or "").strip()
     full_name = (payload.get("full_name") or "").strip()
     role = payload.get("role", "customer")
-    password = payload.get("password") or "changeme123"
+    password = payload.get("password") or ""
     if not phone or not full_name:
         raise HTTPException(400, "phone et full_name sont requis")
     try:
@@ -255,6 +275,8 @@ def create_user(
         raise HTTPException(400, f"Rôle inconnu: {role}")
     if db.query(User).filter(User.phone == phone).first():
         raise HTTPException(409, "Un compte existe déjà avec ce téléphone")
+    if len(password) < 8:
+        raise HTTPException(400, "Mot de passe requis (8 caractères minimum)")
 
     user = User(
         phone=phone,
@@ -274,13 +296,14 @@ def create_user(
 @router.put("/users/{user_id}")
 def update_user(
     user_id: int,
-    payload: dict,
+    body: UserUpdate,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("admin")),
 ):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(404, "Utilisateur non trouvé")
+    payload = body.model_dump(exclude_unset=True)
     for field in ("full_name", "email", "language"):
         if field in payload:
             setattr(user, field, payload[field])
@@ -291,6 +314,8 @@ def update_user(
             raise HTTPException(400, f"Rôle inconnu: {payload['role']}")
         if _uid(current_user) == user.id and new_role != UserRole.ADMIN:
             raise HTTPException(400, "Impossible de retirer votre propre rôle admin")
+        if user.role != new_role:
+            user.session_version = (user.session_version or 0) + 1
         user.role = new_role
     db.commit()
     provider = db.query(ProviderProfile).filter(ProviderProfile.user_id == user.id).first()
@@ -337,12 +362,13 @@ def reset_password(
     current_user: User = Depends(require_role("admin")),
 ):
     new_password = payload.get("password")
-    if not new_password or len(str(new_password)) < 6:
-        raise HTTPException(400, "password requis (min 6 caractères)")
+    if not new_password or not 8 <= len(str(new_password)) <= 128:
+        raise HTTPException(400, "password requis (8 à 128 caractères)")
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(404, "Utilisateur non trouvé")
     user.password_hash = get_password_hash(str(new_password))
+    user.session_version = (user.session_version or 0) + 1
     db.commit()
     return {"ok": True, "user_id": user_id}
 
@@ -463,7 +489,7 @@ def verify_provider(
 @router.put("/providers/{provider_id}")
 def update_provider(
     provider_id: int,
-    payload: dict,
+    body: ProviderUpdate,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("admin")),
 ):
@@ -471,6 +497,7 @@ def update_provider(
     provider = db.query(ProviderProfile).filter(ProviderProfile.id == provider_id).first()
     if not provider:
         raise HTTPException(404, "Provider non trouvé")
+    payload = body.model_dump(exclude_unset=True)
     editable = ("name", "bio", "city", "specialties", "hourly_rate_min", "service_radius_km", "badges")
     for k in editable:
         if k in payload:
@@ -636,7 +663,7 @@ def force_close_request(
 
 @router.get("/audit")
 def audit_trail(
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("admin")),
 ):

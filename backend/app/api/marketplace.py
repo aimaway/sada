@@ -4,15 +4,18 @@ Réutilise les modèles existants (ServiceRequest, Offer, Job) et ajoute les col
 nécessaires (catégorie, urgence, éligibilité, source AI) sans créer de tables en double.
 """
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.core.rbac import get_current_user
-from app.models import User, UserRole, ProviderProfile, ServiceRequest, Offer, Job, JobStatus
+from app.core.rate_limit import hit
+from app.core.rbac import get_current_user, require_role
+from app.models import (User, UserRole, ProviderProfile, ProviderType, ServiceRequest, Offer, Job,
+                        JobStatus, Review)
+from app.services.alerts import alert
 
 router = APIRouter(prefix="/api/v1/marketplace", tags=["marketplace"])
 
@@ -20,6 +23,8 @@ router = APIRouter(prefix="/api/v1/marketplace", tags=["marketplace"])
 MIN_PRICE_CENTS = 50 * 100      # 50 MAD
 MAX_PRICE_CENTS = 20000 * 100   # 20 000 MAD
 REQUEST_EXPIRY_HOURS = 48
+VERIFIED_STATUSES = ("approved", "verified")  # la console admin ecrit "verified"
+MAX_ALERTED_PROVIDERS = 10  # plafonne le cout SMS par demande
 
 class _ReqStatus:
     """Statuts canoniques de ServiceRequest. La colonne `status` est une String;
@@ -84,29 +89,60 @@ def compute_eligible_providers(db: Session, category_id: str) -> List[int]:
     """Providers approuvés dont les specialites/services couvrent la catégorie."""
     providers = (
         db.query(ProviderProfile)
-        .filter(ProviderProfile.verification_status == "approved")
+        .filter(ProviderProfile.verification_status.in_(VERIFIED_STATUSES))
         .all()
     )
     eligible = []
     for p in providers:
         tags = set((p.specialties or []) + (p.services or []))
-        if category_id in tags or any(category_id.lower() in str(t).lower() for t in tags):
+        # Identifiant numerique : egalite stricte ("1" ne doit pas correspondre a "Stage 1-3").
+        if category_id in tags or (not category_id.isdigit()
+                                   and any(category_id.lower() in str(t).lower() for t in tags)):
             eligible.append(p.id)
     return eligible
 
 
+def _offer_dict(o: Offer) -> dict:
+    p = o.provider
+    return {
+        "id": o.id, "request_id": o.request_id, "price": o.price, "message": o.message,
+        "status": o.status, "estimated_arrival": o.estimated_arrival,
+        "includes_parts": bool(o.includes_parts), "created_at": _iso(o.created_at),
+        "provider": {"id": p.id, "name": p.name, "city": p.city, "rating": p.rating or 0,
+                     "review_count": p.review_count or 0, "jobs_completed": p.jobs_completed or 0,
+                     "verified": bool(p.verified)},
+    }
+
+
+def _job_dict(j: Job, for_customer: bool) -> dict:
+    """Coordonnees partagees uniquement entre les deux parties, apres acceptation."""
+    d = {
+        "id": j.id, "request_id": j.request_id, "status": getattr(j.status, "value", j.status),
+        "agreed_price": j.agreed_price, "final_amount": j.final_amount, "created_at": _iso(j.created_at),
+        "reviewed": bool(j.reviews),
+    }
+    if for_customer:
+        d["contact"] = {"name": j.provider.name, "phone": j.provider.user.phone, "address": j.provider.address}
+    else:
+        r = j.request
+        d["contact"] = {"name": j.customer.full_name, "phone": j.customer.phone, "address": r.address if r else None}
+        d["description"] = r.description if r else None
+        d["vehicle_summary"] = r.vehicle_summary if r else None
+    return d
+
+
 class CreateRequestBody(BaseModel):
-    category_id: str = Field(..., min_length=1)
-    description: str = Field(..., min_length=10)
-    vehicle_type: str = "car"
-    vehicle_summary: Optional[str] = None
+    category_id: str = Field(..., min_length=1, max_length=50)
+    description: str = Field(..., min_length=10, max_length=2000)
+    vehicle_type: str = Field("car", max_length=50)
+    vehicle_summary: Optional[str] = Field(None, max_length=200)
     urgency: str = Field("normal", pattern="^(low|normal|urgent)$")
-    preferred_time: Optional[str] = None
+    preferred_time: Optional[str] = Field(None, max_length=100)
     service_mode: str = Field("at_garage", pattern="^(at_garage|at_home|roadside)$")
-    location: str = "Casablanca"
-    lat: float = 33.5731
-    lng: float = -7.5898
-    proposed_price: Optional[int] = Field(None, ge=0)
+    location: str = Field("Casablanca", max_length=500)
+    lat: float = Field(33.5731, ge=-90, le=90)
+    lng: float = Field(-7.5898, ge=-180, le=180)
+    proposed_price: Optional[int] = Field(None, ge=0, le=MAX_PRICE_CENTS)
     ai_session_id: Optional[int] = None
     source: str = Field("customer", pattern="^(customer|ai_assisted)$")
 
@@ -122,6 +158,15 @@ class CreateOfferBody(BaseModel):
     client_request_id: Optional[str] = Field(None, max_length=64)  # idempotence
 
 
+def _iso(d: Optional[datetime]) -> Optional[str]:
+    """ISO 8601 en UTC explicite, quel que soit le dialecte (SQLite renvoie du naif)."""
+    return d.replace(tzinfo=None).isoformat() + "Z" if d else None
+
+
+def _expired(r: ServiceRequest) -> bool:
+    return bool(r.expires_at and r.expires_at.replace(tzinfo=None) < datetime.utcnow())
+
+
 def _request_dict(r: ServiceRequest) -> dict:
     return {
         "id": r.id,
@@ -134,21 +179,26 @@ def _request_dict(r: ServiceRequest) -> dict:
         "ai_session_id": getattr(r, "ai_session_id", None),
         "eligible_provider_ids": getattr(r, "eligible_provider_ids", None),
         "vehicle_summary": getattr(r, "vehicle_summary", None),
-        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "vehicle_type": r.vehicle_type,
+        "preferred_time": getattr(r, "preferred_time", None),
+        "service_mode": getattr(r, "service_mode", None),
+        "proposed_price": r.proposed_price,
+        "expires_at": _iso(r.expires_at),
+        "created_at": _iso(r.created_at),
         "offer_count": len([o for o in r.offers if o.status == "pending"]),
     }
 
 
 @router.post("/requests", status_code=status.HTTP_201_CREATED)
-def create_request(body: CreateRequestBody, db: Session = Depends(get_db),
+def create_request(body: CreateRequestBody, tasks: BackgroundTasks, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)):
     if user.role != UserRole.CUSTOMER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Réservé aux clients")
+    hit(f"request:{user.id}", 10, 3600)  # chaque demande peut declencher des SMS
     ensure_marketplace_columns(db)
     eligible = compute_eligible_providers(db, body.category_id)
-    if not eligible:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
-                            "Aucun professionnel éligible pour ce service")
+    # Sans professionnel eligible, la demande est tout de meme conservee : l'equipe
+    # la voit dans la console admin et peut trouver quelqu'un.
     req = ServiceRequest(
         customer_id=user.id,
         scenario=body.category_id,
@@ -177,6 +227,12 @@ def create_request(body: CreateRequestBody, db: Session = Depends(get_db),
     sets = ", ".join(f"{k} = :{k}" for k in ext)
     db.execute(_text(f"UPDATE service_requests SET {sets} WHERE id = :rid"),
                {**ext, "rid": req.id})
+    recipients = (db.query(User).join(ProviderProfile, ProviderProfile.user_id == User.id)
+                  .filter(ProviderProfile.id.in_(eligible), User.status == "active")
+                  .limit(MAX_ALERTED_PROVIDERS).all()) if eligible else []
+    for u in recipients:
+        alert(db, tasks, u, "request_new", "Nouvelle demande",
+              "Une demande correspond à vos services. Répondez vite.", "/mechanic/inbox")
     db.commit()
     req = db.get(ServiceRequest, req.id)
     db.refresh(req)
@@ -188,7 +244,16 @@ def my_requests(db: Session = Depends(get_db), user: User = Depends(get_current_
     ensure_marketplace_columns(db)
     reqs = db.query(ServiceRequest).filter(ServiceRequest.customer_id == user.id)\
              .order_by(ServiceRequest.created_at.desc()).all()
-    return {"ok": True, "requests": [_request_dict(r) for r in reqs]}
+    out = []
+    for r in reqs:
+        d = _request_dict(r)
+        d["address"] = r.address
+        if r.status in OPEN_STATUSES and _expired(r):
+            d["status"] = "expired"
+        d["offers"] = [_offer_dict(o) for o in r.offers if o.status in ("pending", "accepted")]
+        d["job"] = _job_dict(r.job, for_customer=True) if r.job else None
+        out.append(d)
+    return {"ok": True, "requests": out}
 
 
 @router.get("/requests/{request_id}/offers")
@@ -220,13 +285,16 @@ def provider_inbox(db: Session = Depends(get_db), user: User = Depends(get_curre
         ServiceRequest.status.in_(OPEN_STATUSES)).all()
     visible = []
     for r in open_reqs:
+        if _expired(r):
+            continue
         snap = {int(x) for x in (str(getattr(r, "eligible_provider_ids", "") or "").split(",") if getattr(r, "eligible_provider_ids", "") else []) if x.isdigit()}
         cat = getattr(r, "category_id", None) or r.scenario
         live = set(compute_eligible_providers(db, cat)) if cat else set()
         if pp.id in snap or pp.id in live:
             d = _request_dict(r)
             # Ne pas exposer l'identité/adresse exacte du client avant acceptation
-            d.pop("customer_id", None)
+            for private in ("customer_id", "eligible_provider_ids", "ai_session_id"):
+                d.pop(private, None)
             d["address_masked"] = (r.address or "")[:8] + "…"
             d["your_offer"] = any(o.provider_id == pp.id and o.status == "pending"
                                   for o in r.offers)
@@ -235,7 +303,7 @@ def provider_inbox(db: Session = Depends(get_db), user: User = Depends(get_curre
 
 
 @router.post("/offers", status_code=status.HTTP_201_CREATED)
-def create_offer(body: CreateOfferBody, response: Response,
+def create_offer(body: CreateOfferBody, response: Response, tasks: BackgroundTasks,
                  db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
     ensure_marketplace_columns(db)
@@ -249,7 +317,7 @@ def create_offer(body: CreateOfferBody, response: Response,
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Demande introuvable")
     if req.status not in OPEN_STATUSES:
         raise HTTPException(status.HTTP_409_CONFLICT, "La demande n'accepte plus d'offres")
-    if req.expires_at and req.expires_at < datetime.utcnow():
+    if _expired(req):
         req.status = "expired"; db.commit()
         raise HTTPException(status.HTTP_409_CONFLICT, "Demande expirée")
     # Fraîcheur : recalcul de l'éligibilité à la requête (les providers
@@ -288,6 +356,8 @@ def create_offer(body: CreateOfferBody, response: Response,
                {**ext, "rid": offer.id})
     if req.status == "open":
         req.status = "offers_received"
+    alert(db, tasks, req.customer, "offer_new", "Nouvelle offre",
+          f"{pp.name} vous propose {body.price // 100} MAD.", "/customer/offers")
     db.commit()
     return {"ok": True, "offer_id": offer.id}
 
@@ -298,7 +368,7 @@ class AcceptBody(BaseModel):
 
 
 @router.post("/offers/accept")
-def accept_offer(body: AcceptBody, db: Session = Depends(get_db),
+def accept_offer(body: AcceptBody, tasks: BackgroundTasks, db: Session = Depends(get_db),
                  user: User = Depends(get_current_user)):
     ensure_marketplace_columns(db)
     offer = db.query(Offer).filter(Offer.id == body.offer_id).first()
@@ -375,7 +445,11 @@ def accept_offer(body: AcceptBody, db: Session = Depends(get_db),
     job = Job(request_id=req.id, customer_id=user.id, provider_id=offer.provider_id,
               status=JobStatus.PENDING, agreed_price=offer.price,
               accepted_at=datetime.utcnow())
-    db.add(job); db.commit(); db.refresh(job)
+    db.add(job)
+    winner = db.get(ProviderProfile, offer.provider_id)
+    alert(db, tasks, winner.user, "offer_accepted", "Offre acceptée",
+          "Le client a choisi votre offre. Ses coordonnées sont dans vos interventions.", "/mechanic/inbox")
+    db.commit(); db.refresh(job)
     return {"ok": True, "job_id": job.id, "agreed_price": offer.price}
 
 
@@ -417,5 +491,94 @@ def withdraw_offer(offer_id: int, db: Session = Depends(get_db),
     if offer.status != "pending":
         raise HTTPException(status.HTTP_409_CONFLICT, "Seules les offres actives peuvent être retirées")
     offer.status = "withdrawn"
+    db.commit()
+    return {"ok": True}
+
+
+# ============ Espace mecanicien ============
+
+class ProviderSetupBody(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    city: str = Field(min_length=2, max_length=100)
+    address: Optional[str] = Field(default=None, max_length=500)
+    categories: List[Annotated[str, Field(min_length=1, max_length=50)]] = Field(min_length=1, max_length=20)
+
+
+def _my_provider(db: Session, user: User) -> ProviderProfile:
+    pp = db.query(ProviderProfile).filter(ProviderProfile.user_id == user.id).first()
+    if not pp:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Profil professionnel à compléter")
+    return pp
+
+
+def _provider_dict(pp: ProviderProfile) -> dict:
+    return {"id": pp.id, "name": pp.name, "city": pp.city, "address": pp.address,
+            "categories": pp.specialties or [], "verification_status": pp.verification_status,
+            "can_receive_requests": pp.verification_status in VERIFIED_STATUSES,
+            "rating": pp.rating or 0, "review_count": pp.review_count or 0,
+            "jobs_completed": pp.jobs_completed or 0, "wallet_balance": pp.wallet_balance or 0}
+
+
+@router.get("/provider/me")
+def get_my_provider(db: Session = Depends(get_db), user: User = Depends(require_role("mechanic"))):
+    return _provider_dict(_my_provider(db, user))
+
+
+@router.put("/provider/me")
+def save_my_provider(body: ProviderSetupBody, db: Session = Depends(get_db),
+                     user: User = Depends(require_role("mechanic"))):
+    """Cree ou met a jour le profil. Un nouveau profil attend la validation de l'admin."""
+    pp = db.query(ProviderProfile).filter(ProviderProfile.user_id == user.id).first()
+    if not pp:
+        pp = ProviderProfile(user_id=user.id, type=ProviderType.MECHANIC, slug=f"pro-{user.id}",
+                             verification_status="pending", verified=False)
+        db.add(pp)
+    pp.name, pp.city, pp.address, pp.specialties = body.name, body.city, body.address, body.categories
+    account = db.get(User, user.id)
+    if not account.full_name:
+        account.full_name = body.name
+    db.commit()
+    db.refresh(pp)
+    return _provider_dict(pp)
+
+
+@router.get("/provider/offers")
+def my_offers(db: Session = Depends(get_db), user: User = Depends(require_role("mechanic"))):
+    pp = _my_provider(db, user)
+    rows = db.query(Offer).filter(Offer.provider_id == pp.id).order_by(Offer.id.desc()).limit(100).all()
+    return {"offers": [_offer_dict(o) for o in rows]}
+
+
+@router.get("/provider/jobs")
+def my_jobs(db: Session = Depends(get_db), user: User = Depends(require_role("mechanic"))):
+    pp = _my_provider(db, user)
+    rows = db.query(Job).filter(Job.provider_id == pp.id).order_by(Job.id.desc()).limit(100).all()
+    return {"jobs": [_job_dict(j, for_customer=False) for j in rows]}
+
+
+# ============ Avis client ============
+
+class ReviewBody(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: Optional[str] = Field(default=None, max_length=1000)
+
+
+@router.post("/jobs/{job_id}/review", status_code=status.HTTP_201_CREATED)
+def review_job(job_id: int, body: ReviewBody, db: Session = Depends(get_db),
+               user: User = Depends(get_current_user)):
+    """Un seul avis, reserve au client d'une intervention terminee."""
+    job = db.get(Job, job_id)
+    if not job or job.customer_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Intervention introuvable")
+    if job.status not in (JobStatus.COMPLETED, JobStatus.AUTO_CLOSED):
+        raise HTTPException(status.HTTP_409_CONFLICT, "L'intervention n'est pas terminée")
+    if db.query(Review).filter(Review.job_id == job.id).first():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Avis déjà envoyé")
+    db.add(Review(job_id=job.id, customer_id=user.id, provider_id=job.provider_id,
+                  rating=body.rating, comment=body.comment))
+    db.flush()
+    ratings = [r for (r,) in db.query(Review.rating).filter(Review.provider_id == job.provider_id)]
+    pp = db.get(ProviderProfile, job.provider_id)
+    pp.rating, pp.review_count = round(sum(ratings) / len(ratings), 2), len(ratings)
     db.commit()
     return {"ok": True}

@@ -11,14 +11,15 @@ Sécurité :
 from datetime import datetime, timedelta
 from typing import Optional
 
-import jwt as _jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.rate_limit import hit
 from app.core.rbac import get_current_user
+from app.core.session import decode_token, read_token
 from app.database import get_db
 from app.models import User, SmsVerificationCode, UserTotpSecret, Notification
 from app.security import (
@@ -35,6 +36,21 @@ PARTIAL_TOKEN_MINUTES = 5
 _partial_security = HTTPBearer(auto_error=False)
 
 
+def partial_user(request: Request, credentials, db: Session) -> User:
+    """Compte dont le premier facteur est valide et le second attendu."""
+    payload = decode_token(read_token(request, credentials))
+    if payload.get("stage") != "2fa":
+        raise HTTPException(status_code=400, detail="Jeton non applicable (2FA non en attente)")
+    try:
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Token invalide")
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None or payload.get("v", 0) != (user.session_version or 0) or (user.status or "active") != "active":
+        raise HTTPException(status_code=403, detail="Compte indisponible")
+    return user
+
+
 # ---------- Adaptateur SMS (dev/test clairement étiqueté, jamais un faux "envoyé") ----------
 
 def send_sms(db: Session, user: User, message: str) -> dict:
@@ -46,6 +62,7 @@ def send_sms(db: Session, user: User, message: str) -> dict:
     pour permettre les tests E2E (clairement etiquete 'simule').
     """
     if settings.SMS_PROVIDER == "twilio" and settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN:
+        hit("sms-global", settings.SMS_DAILY_LIMIT, 86400)
         try:  # pragma: no cover - dépend du réseau
             from twilio.rest import Client
             client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
@@ -132,11 +149,6 @@ class DisableBody(BaseModel):
     password: Optional[str] = None  # re-authentification par mot de passe
 
 
-class SendLoginBody(BaseModel):
-    """Corps vide accepte pour /sms/send-login (le token partiel porte l'identite)."""
-    pass
-
-
 # ---------- Statut ----------
 
 @router.get("/status")
@@ -201,7 +213,7 @@ def resend_sms(user: User = Depends(get_current_user), db: Session = Depends(get
 
 @router.post("/sms/send-login")
 def send_login_code(
-    body: SendLoginBody,
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(_partial_security),
     db: Session = Depends(get_db),
 ):
@@ -210,21 +222,7 @@ def send_login_code(
     N'accepte QUE le token partiel stage="2fa" delivre par /auth/login.
     Erreurs generiques : ne revele aucune info sensible.
     """
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Authentification requise")
-    try:
-        payload = _jwt.decode(credentials.credentials, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except _jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Token invalide")
-    if payload.get("stage") != "2fa":
-        raise HTTPException(status_code=400, detail="Jeton non applicable")
-    try:
-        user_id = int(payload.get("sub"))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=401, detail="Token invalide")
-    fresh = db.query(User).filter(User.id == user_id).first()
-    if fresh is None or (fresh.status or "active") != "active":
-        raise HTTPException(status_code=403, detail="Compte indisponible")
+    fresh = partial_user(request, credentials, db)
     if fresh.twofa_method != "sms":
         raise HTTPException(status_code=400, detail="Méthode SMS non active")
     rec, code = issue_sms_code(db, fresh, "2fa_login")
@@ -333,6 +331,7 @@ def change_password(body: PasswordChangeBody, user: User = Depends(get_current_u
     if not verify_password(body.current_password, fresh.password_hash):
         raise HTTPException(status_code=400, detail="Mot de passe actuel incorrect.")
     fresh.password_hash = get_password_hash(body.new_password)
+    fresh.session_version = (fresh.session_version or 0) + 1  # deconnecte les autres appareils
     db.add(Notification(user_id=fresh.id, type="security_change",
                         title="Mot de passe modifié",
                         body="Le mot de passe du compte a été changé."))

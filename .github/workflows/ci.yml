@@ -1,0 +1,160 @@
+name: CI
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"  # nouvelles failles publiees
+
+permissions:
+  contents: read
+
+jobs:
+  front:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: tomobily
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Tests (SQLite)
+        run: pytest
+      - name: Migration et parcours complet (PostgreSQL)
+        env:
+          DATABASE_URL: postgresql://postgres:ci@localhost:5432/tomobily
+        run: |
+          alembic upgrade head
+          pytest tests/test_parcours.py tests/test_securite.py
+
+  securite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secrets dans tout l'historique Git
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 git /repo --redact --no-banner --config /repo/.gitleaks.toml
+      - name: Dependances du front
+        if: always()
+        run: npm audit --audit-level=high
+      - uses: actions/setup-python@v5
+        if: always()
+        with:
+          python-version: "3.12"
+      # PYSEC-2025-183 (PyJWT) : sans correctif, contestee ; concerne les cles courtes,
+      # que settings.py refuse deja en production.
+      # CVE-2026-137940 (Pillow) : exige ImageMath et un TIFF ; l'API n'utilise pas l'un et refuse l'autre.
+      - name: Dependances de l'API
+        if: always()
+        run: pip install -q pip-audit && pip-audit --ignore-vuln PYSEC-2025-183 --ignore-vuln CVE-2026-137940 -r backend/requirements.txt
+
+  ecrans:
+    runs-on: ubuntu-latest
+    env:
+      BROWSER_CHANNEL: chrome
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Ecrans de demonstration
+        run: |
+          VITE_DEMO_MODE=true npm run build
+          node node_modules/vite/bin/vite.js preview --port 4173 & sleep 4
+          node scripts/verify-routes.mjs
+
+  parcours:
+    runs-on: ubuntu-latest
+    env:
+      BROWSER_CHANNEL: chrome
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: "backend/requirements*.txt" }
+      - run: npm ci && pip install -q -r backend/requirements.txt
+      - name: Parcours complet, front et API reels
+        env:
+          DATABASE_URL: sqlite:////tmp/e2e.db
+          SECRET_KEY: cle-reservee-aux-tests-automatises
+          DEMO_MODE: "true"
+          ADMIN_PHONE: "+212613999999"
+          ADMIN_PASSWORD: motdepasse-de-la-ci
+          PYTHONPATH: backend
+          BASE_URL: http://localhost:4174
+        run: |
+          npm run build -- --outDir dist-live
+          python - <<'PY'
+          import os
+          from app.main import get_password_hash
+          from app.database import SessionLocal
+          from app.models import User, UserRole
+          db = SessionLocal()
+          db.add(User(phone=os.environ["ADMIN_PHONE"], full_name="Admin CI", role=UserRole.ADMIN,
+                      status="active", password_hash=get_password_hash(os.environ["ADMIN_PASSWORD"])))
+          db.commit()
+          PY
+          uvicorn app.main:app --app-dir backend --port 8000 --log-level warning &
+          node node_modules/vite/bin/vite.js preview --outDir dist-live --port 4174 &
+          sleep 6
+          node scripts/e2e.mjs
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build
+      - name: Demarrage complet en configuration de production
+        working-directory: deploy
+        run: |
+          cat > prod.env <<EOF
+          DOMAIN=localhost
+          DB_PASSWORD=motdepasseci
+          SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+          DATA_ENCRYPTION_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          TURNSTILE_SECRET_KEY=ci
+          TWILIO_ACCOUNT_SID=ci
+          TWILIO_AUTH_TOKEN=ci
+          TWILIO_PHONE_NUMBER=ci
+          EOF
+          docker compose --env-file prod.env up -d --build --wait --wait-timeout 180 || true
+          for i in $(seq 30); do curl -sfk https://localhost/api/v1/providers && break; sleep 2; done
+          docker compose --env-file prod.env ps
+          docker compose --env-file prod.env logs api worker web | tail -60
+          test "$(curl -sk https://localhost/api/v1/providers)" = "[]"
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/v1/users/me)" = 401
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/v1/seller/products)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 308
+          curl -skI https://localhost/ | grep -i content-security-policy
+          curl -skI https://localhost/api/v1/plans | grep -i strict-transport-security

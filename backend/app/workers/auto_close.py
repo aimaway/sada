@@ -41,7 +41,7 @@ def check_auto_close_jobs():
             job.completed_at = now
             
             # Calculer la commission
-            commission = int(job.agreed_price * 0.10)
+            commission = job.agreed_price * settings.JOB_COMMISSION_PERCENT // 100
             
             # Débiter le wallet du provider
             provider = db.query(ProviderProfile).filter(

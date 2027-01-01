@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
+from app.core.rbac import require_role
 from app.database import get_db
 from app.models.global_config import Country, City, VehicleType, UserSegment, FeatureFlag
 from app.schemas.global_config import (
@@ -17,6 +18,7 @@ from app.schemas.global_config import (
 )
 
 router = APIRouter()
+require_admin = require_role("admin")
 
 
 # ============ Country Endpoints ============
@@ -45,7 +47,7 @@ def get_country_by_code(code: str, db: Session = Depends(get_db)):
     return country
 
 
-@router.post("/countries", response_model=CountryResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/countries", response_model=CountryResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_country(country: CountryCreate, db: Session = Depends(get_db)):
     """Create a new country (admin only)"""
     # Check if country code already exists
@@ -60,7 +62,7 @@ def create_country(country: CountryCreate, db: Session = Depends(get_db)):
     return db_country
 
 
-@router.put("/countries/{country_id}", response_model=CountryResponse)
+@router.put("/countries/{country_id}", response_model=CountryResponse, dependencies=[Depends(require_admin)])
 def update_country(country_id: int, country: CountryUpdate, db: Session = Depends(get_db)):
     """Update country (admin only)"""
     db_country = db.query(Country).filter(Country.id == country_id).first()
@@ -95,7 +97,7 @@ def get_city(city_id: int, db: Session = Depends(get_db)):
     return city
 
 
-@router.post("/cities", response_model=CityResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/cities", response_model=CityResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_city(city: CityCreate, db: Session = Depends(get_db)):
     """Create a new city (admin only)"""
     # Verify country exists
@@ -110,7 +112,7 @@ def create_city(city: CityCreate, db: Session = Depends(get_db)):
     return db_city
 
 
-@router.put("/cities/{city_id}", response_model=CityResponse)
+@router.put("/cities/{city_id}", response_model=CityResponse, dependencies=[Depends(require_admin)])
 def update_city(city_id: int, city: CityUpdate, db: Session = Depends(get_db)):
     """Update city (admin only)"""
     db_city = db.query(City).filter(City.id == city_id).first()
@@ -142,7 +144,7 @@ def get_vehicle_type(vehicle_type_id: int, db: Session = Depends(get_db)):
     return vehicle_type
 
 
-@router.post("/vehicle-types", response_model=VehicleTypeResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/vehicle-types", response_model=VehicleTypeResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_vehicle_type(vehicle_type: VehicleTypeCreate, db: Session = Depends(get_db)):
     """Create a new vehicle type (admin only)"""
     # Check if name already exists
@@ -157,7 +159,7 @@ def create_vehicle_type(vehicle_type: VehicleTypeCreate, db: Session = Depends(g
     return db_vehicle_type
 
 
-@router.put("/vehicle-types/{vehicle_type_id}", response_model=VehicleTypeResponse)
+@router.put("/vehicle-types/{vehicle_type_id}", response_model=VehicleTypeResponse, dependencies=[Depends(require_admin)])
 def update_vehicle_type(vehicle_type_id: int, vehicle_type: VehicleTypeUpdate, db: Session = Depends(get_db)):
     """Update vehicle type (admin only)"""
     db_vehicle_type = db.query(VehicleType).filter(VehicleType.id == vehicle_type_id).first()
@@ -189,7 +191,7 @@ def get_user_segment(segment_id: int, db: Session = Depends(get_db)):
     return segment
 
 
-@router.post("/user-segments", response_model=UserSegmentResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/user-segments", response_model=UserSegmentResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_user_segment(segment: UserSegmentCreate, db: Session = Depends(get_db)):
     """Create a new user segment (admin only)"""
     # Check if name already exists
@@ -204,7 +206,7 @@ def create_user_segment(segment: UserSegmentCreate, db: Session = Depends(get_db
     return db_segment
 
 
-@router.put("/user-segments/{segment_id}", response_model=UserSegmentResponse)
+@router.put("/user-segments/{segment_id}", response_model=UserSegmentResponse, dependencies=[Depends(require_admin)])
 def update_user_segment(segment_id: int, segment: UserSegmentUpdate, db: Session = Depends(get_db)):
     """Update user segment (admin only)"""
     db_segment = db.query(UserSegment).filter(UserSegment.id == segment_id).first()
@@ -236,7 +238,7 @@ def get_feature_flag(flag_key: str, db: Session = Depends(get_db)):
     return flag
 
 
-@router.post("/feature-flags", response_model=FeatureFlagResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/feature-flags", response_model=FeatureFlagResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_feature_flag(flag: FeatureFlagCreate, db: Session = Depends(get_db)):
     """Create a new feature flag (admin only)"""
     # Check if key already exists
@@ -251,7 +253,7 @@ def create_feature_flag(flag: FeatureFlagCreate, db: Session = Depends(get_db)):
     return db_flag
 
 
-@router.put("/feature-flags/{flag_key}", response_model=FeatureFlagResponse)
+@router.put("/feature-flags/{flag_key}", response_model=FeatureFlagResponse, dependencies=[Depends(require_admin)])
 def update_feature_flag(flag_key: str, flag: FeatureFlagUpdate, db: Session = Depends(get_db)):
     """Update feature flag (admin only)"""
     db_flag = db.query(FeatureFlag).filter(FeatureFlag.key == flag_key).first()

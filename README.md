@@ -1,6 +1,6 @@
 # 🚗 TomoBily / IFIX — Plateforme Automobile (Monorepo)
 
-> **Statut : ✅ PRÊT POUR LA PRODUCTION** — Typecheck 0 erreur, build Vite OK (code-splitting actif), PWA + Service Worker fonctionnels, vérification runtime des routes et parcours (Playwright) sans route morte.
+> **Statut : MVP.** Parcours réel branché sur l'API : connexion SMS, demande, offres, acceptation, intervention, avis, console admin. Les autres écrans (boutique, tuning, portefeuille, abonnements, IFIX AI) sont des maquettes, masquées hors mode démo. Voir `docs/MISE_EN_PRODUCTION.md`.
 
 Application PWA multi-rôles (Client, Mécanicien, Vendeur pièces, Tuner, Admin) avec backend FastAPI et landing page Next.js SEO.
 
@@ -96,7 +96,7 @@ node scripts/verify-routes.mjs     # rapport : scripts/verify-results.json
 node scripts/verify-journeys.mjs   # parcours utilisateurs complets
 ```
 
-Dernier résultat connu : **256/256 checks passés**, 0 route morte, 0 erreur console bloquante.
+Ces scripts s'exécutent sur un build de démo (`VITE_DEMO_MODE=true npm run build`).
 
 ---
 
@@ -110,8 +110,7 @@ Dernier résultat connu : **256/256 checks passés**, 0 route morte, 0 erreur co
 | Tuner | `/tuner/login` | `0600000077` | `demo1234` |
 | Admin | `/admin/login` | Voir `src/admin/` (login démo) | — |
 
-En mode démo, l'OTP est acceptée statiquement (`123456`) ; en production l'OTP est
-envoyée par le backend (SMS provider à configurer — voir `DEPLOYMENT_GUIDE.md`).
+Ces accès ne fonctionnent qu'en mode démo. En production, le code est envoyé par SMS (Twilio).
 
 ---
 

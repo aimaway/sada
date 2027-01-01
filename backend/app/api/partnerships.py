@@ -19,7 +19,7 @@ import math
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -115,7 +115,7 @@ def entitlement(user: User = Depends(get_current_user), db: Session = Depends(ge
 def discover(
     category: Optional[str] = None,
     q: Optional[str] = None,
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=50),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

@@ -4,6 +4,7 @@ Modèles SQLAlchemy pour l'application TomoBily
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, Text, JSON, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from app.core.encryption import EncryptedJSON, EncryptedText
 from app.database import Base
 import enum
 
@@ -95,6 +96,8 @@ class User(Base):
     phone = Column(String(20), unique=True, index=True, nullable=False)
     email = Column(String(255), unique=True, index=True, nullable=True)
     password_hash = Column(String(255), nullable=False)
+    # Incremente a la deconnexion et au changement de mot de passe : revoque les jetons.
+    session_version = Column(Integer, nullable=False, default=0, server_default="0")
     full_name = Column(String(255), nullable=False)
     role = Column(SQLEnum(UserRole), nullable=False, default=UserRole.CUSTOMER)
     status = Column(String(50), default="active")
@@ -108,7 +111,7 @@ class User(Base):
     avatar_url = Column(String(500), nullable=True)
     country = Column(String(100), nullable=True)
     city = Column(String(100), nullable=True)
-    address = Column(String(500), nullable=True)
+    address = Column(EncryptedText, nullable=True)
     notification_prefs = Column(JSON, default={})  # {"email": true, "sms": false, "push": true}
     support_contact_email = Column(String(255), nullable=True)  # e-mail de contact SUPPORT (≠ email de connexion)
     support_email_verified = Column(Boolean, default=False)
@@ -141,7 +144,7 @@ class CustomerProfile(Base):
     total_jobs = Column(Integer, default=0)
     total_spent = Column(Integer, default=0)  # en centimes
     favorite_providers = Column(JSON, default=[])
-    saved_addresses = Column(JSON, default=[])
+    saved_addresses = Column(EncryptedJSON, default=[])
     vehicles = Column(JSON, default=[])
     notification_prefs = Column(JSON, default={})
     
@@ -171,7 +174,7 @@ class ProviderProfile(Base):
     verified = Column(Boolean, default=False)
     badges = Column(JSON, default=[])  # ["verified", "top_rated", etc.]
     verification_status = Column(String(50), default="pending")
-    verification_data = Column(JSON, default={})
+    verification_data = Column(EncryptedJSON, default={})
     
     # Stats
     rating = Column(Float, default=0.0)
@@ -231,7 +234,7 @@ class ServiceRequest(Base):
     # Location
     lat = Column(Float, nullable=False)
     lng = Column(Float, nullable=False)
-    address = Column(String(500), nullable=True)
+    address = Column(EncryptedText, nullable=True)
     
     # Pricing
     proposed_price = Column(Integer, nullable=False)  # en centimes
@@ -241,7 +244,7 @@ class ServiceRequest(Base):
     expires_at = Column(DateTime(timezone=True), nullable=True)
 
     # Marketplace extensions (ifix store parity)
-    category_id = Column(Integer, nullable=True)
+    category_id = Column(String(50), nullable=True)
     urgency = Column(String(20), nullable=True)
     source = Column(String(20), nullable=True, default="customer")  # customer | ai_assisted
     ai_session_id = Column(Integer, nullable=True)
