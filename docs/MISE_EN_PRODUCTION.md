@@ -66,12 +66,15 @@ Restaurer : `docker compose --env-file prod.env exec -T db pg_restore -U tomobil
 4. Les vendeurs et les préparateurs encaissent eux-mêmes. Leur commission s'ajoute à leur solde.
 5. Chaque jour, ouvrez Admin > Portefeuilles et pièces : confirmez un rechargement quand l'argent est arrivé,
    un retrait quand vous l'avez envoyé, et vérifiez les pièces d'identité.
-6. Un mécanicien expert reçoit un crédit par conversation terminée, déduit de ses commissions.
+6. Le crédit d'un client ne paie que les packs TomoBily. Encaisser pour le compte des mécaniciens demande un agrément.
+7. Un mécanicien expert reçoit un crédit par conversation terminée, déduit de ses commissions.
 
 ## Pas encore fait
 
 - Paiement en ligne des réparations et des commandes ; renouvellement automatique des packs.
 - Notifications push des applications ; achats intégrés Apple et Google.
+- Carte : les images viennent des serveurs publics d'OpenStreetMap, prévus pour un usage modéré. Prenez un fournisseur
+  payant (MapTiler, par exemple) avant une grosse campagne : une adresse à changer dans `src/shared/MapPicker.tsx` et dans `deploy/Caddyfile`.
 - Notifications par email et WhatsApp ; argent des clients conservé dans l'application (il faut un agrément).
 - Anglais ; traduction arabe partielle. Carte avec position en direct ; vidéos du portfolio ; parrainage.
 - Jours et horaires du mécanicien affichés aux clients, mais sans filtrer les demandes. Seul « En ligne » les coupe.

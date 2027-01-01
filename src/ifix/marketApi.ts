@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { IS_DEMO } from '../shared/runtime';
 import { portalApi, getPortalSession } from '../shared/apiClient';
+import { splitPosition } from '../shared/MapPicker';
 import { mockCategories } from '../shared/unifiedMockData';
 import * as store from './ifixStore';
 import type { AcceptedJob, JobContact, MarketplaceRequest, ProviderOffer, RequestStatus } from './ifixStore';
@@ -42,7 +43,7 @@ function toRequest(r: any, me: string, asProvider: boolean): MarketplaceRequest 
     category_id: String(r.category_id ?? ''), category_label: categoryLabel(String(r.category_id ?? '')),
     description: r.description, urgency: r.urgency || 'normal',
     preferred_time: r.preferred_time || 'Dès que possible',
-    location: (asProvider ? r.address_masked : r.address) || '',
+    location: splitPosition(asProvider ? r.address_masked : r.address).text,
     service_mode: r.service_mode || 'at_garage',
     budget: r.proposed_price ? r.proposed_price / 100 : null,
     status, accepts_offers: status === 'open' || status === 'offered',
@@ -131,7 +132,7 @@ async function call<T>(fn: () => Promise<T>): Promise<Result<T>> {
 export async function createRequest(
   input: Parameters<typeof store.createRequest>[0] & { vehicle_type?: string },
 ): Promise<Result<{ request: { id: string } }>> {
-  if (IS_DEMO) return store.createRequest(input);
+  if (IS_DEMO) return store.createRequest({ ...input, location: splitPosition(input.location).text });
   return call(async () => {
     const res = await portalApi(`${M}/requests`, { method: 'POST', body: {
       category_id: input.category_id, description: input.description.trim(),

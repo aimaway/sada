@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, Camera, CheckCircle2, TrendingUp, AlertCircle, Info, CheckCircle, AlertTriangle, Send } from 'lucide-react';
+import { ArrowLeft, MapPin, CheckCircle2, TrendingUp, AlertCircle, Info, CheckCircle, AlertTriangle, Send } from 'lucide-react';
 import { IntentTiles } from './IntentTiles';
 import { useApp, resolveDemoIdentity } from '../shared/context';
 import { IS_DEMO } from '../shared/runtime';
+import { MapPicker, withPosition, type Position } from '../shared/MapPicker';
+import { useSection } from '../shared/section';
+import { mockClientData } from '../data/mockDataGlobal';
 import { createRequest } from '../ifix/marketApi';
 import { categoryForScenarioSlug } from '../ifix/ifixStore';
 import {
@@ -43,15 +46,23 @@ export const NewRequestEnhanced: React.FC = () => {
   const user = resolveDemoIdentity(useApp().user);
   const [vehicle, setVehicle] = useState('');
   const [location, setLocation] = useState('');
+  const [position, setPosition] = useState<Position | null>(null);
+  const garage = useSection<any[]>('vehicles', mockClientData.vehicles, []);
+  const places = useSection<any[]>('addresses', mockClientData.addresses, []);
   const [serviceMode, setServiceMode] = useState<'at_garage' | 'at_home' | 'roadside'>('at_garage');
+  const [picked, setPicked] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Chaque étape commence en haut de la page.
+  useEffect(() => { document.querySelector('main')?.scrollTo(0, 0); }, [step, selectedFamily]);
 
   const vehicleTypes = ['Voiture', 'Moto', 'Scooter', 'Utilitaire'];
 
   const handleScenarioSelect = (scenario: Scenario) => {
     setSelectedScenario(scenario);
     setSelectedFamily(scenario.family);
+    if (scenario.mode === 'urgent') setServiceMode('roadside');
     setStep(2);
   };
 
@@ -77,7 +88,7 @@ export const NewRequestEnhanced: React.FC = () => {
         : categoryForScenarioSlug(selectedScenario.slug, `${selectedScenario.title} ${description}`),
       description: [`Service demandé : ${selectedScenario.title}`, ...details, description.trim()].filter(Boolean).join('\n'),
       urgency: selectedScenario.mode === 'urgent' ? 'urgent' : 'normal',
-      preferred_time: 'Dès que possible', location: location.trim(), service_mode: serviceMode,
+      preferred_time: 'Dès que possible', location: withPosition(location, position), service_mode: serviceMode,
       budget: price ? Number(price) : null,
     });
     setBusy(false);
@@ -93,7 +104,7 @@ export const NewRequestEnhanced: React.FC = () => {
   };
 
   // Step 1: Family Selection
-  if (step === 1 && !selectedFamily) {
+  if (step === 1 && selectedFamily === null) {
     return (
       <div className="min-h-screen bg-slate-50">
         <div className="bg-white border-b border-slate-200 sticky top-0 z-10">
@@ -294,11 +305,6 @@ export const NewRequestEnhanced: React.FC = () => {
               className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-slate-900 focus:border-transparent outline-none resize-none text-slate-900 placeholder-slate-400"
               rows={4}
             />
-            {IS_DEMO && <button className="w-full mt-4 p-6 border-2 border-dashed border-slate-300 rounded-xl hover:border-slate-900 transition-colors">
-              <Camera className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-              <p className="text-sm font-medium text-slate-700">Ajouter des photos</p>
-              <p className="text-xs text-slate-500 mt-1">Jusqu'à 5 photos</p>
-            </button>}
           </div>
 
           {/* Flow */}
@@ -359,11 +365,14 @@ export const NewRequestEnhanced: React.FC = () => {
               <input type="text" value={vehicle} onChange={(e) => setVehicle(e.target.value)} placeholder="Ex. Dacia Logan 2019" maxLength={120}
                 className="mt-1.5 w-full p-3 border border-slate-300 rounded-xl" />
             </label>
+            {garage.value.length > 0 && <div className="flex flex-wrap gap-2">{garage.value.map((v) => <button type="button" key={v.id} onClick={() => setVehicle(`${v.make} ${v.model} ${v.year}`)} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">🚗 {v.make} {v.model}</button>)}</div>}
             <label className="block text-sm font-medium text-slate-700">Quartier et adresse *
               <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Ex. Maârif, Casablanca, 12 rue…" maxLength={300}
                 className="mt-1.5 w-full p-3 border border-slate-300 rounded-xl" />
               <span className="block mt-1 text-xs font-normal text-slate-500">L’adresse complète n’est transmise qu’au professionnel que vous choisissez.</span>
             </label>
+            {places.value.length > 0 && <div className="flex flex-wrap gap-2">{places.value.map((a) => <button type="button" key={a.id} onClick={() => { setLocation(a.address); setPosition(a.lat != null ? { lat: a.lat, lng: a.lng } : null); setPicked((n) => n + 1); }} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">📍 {a.label}</button>)}</div>}
+            <MapPicker key={picked} value={position} onChange={(p) => { setPosition(p); if (p && !location.trim()) setLocation('Point sur la carte'); }} />
             <label className="block text-sm font-medium text-slate-700">Lieu de l’intervention
               <select value={serviceMode} onChange={(e) => setServiceMode(e.target.value as typeof serviceMode)} className="mt-1.5 w-full p-3 border border-slate-300 rounded-xl bg-white">
                 <option value="at_garage">Au garage</option>

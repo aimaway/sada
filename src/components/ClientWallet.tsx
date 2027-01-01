@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { IS_DEMO } from '../shared/runtime';
+import { IS_DEMO, isNativeApp } from '../shared/runtime';
+import { utc } from '../shared/section';
+import { entryState, TopUp, TopUpInstructions, useWallet } from '../live/Wallet';
 import { useSpending } from '../live/Client';
 import { ArrowLeft, CreditCard, Smartphone, Banknote, Shield, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const ClientWallet: React.FC = () => {
   const navigate = useNavigate();
   const spending = useSpending();
-  const balance = IS_DEMO ? 25000 : (spending.data ?? []).reduce((sum, t) => sum + t.amount, 0);
+  const wallet = useWallet({ balance: 25000, rate: null, instructions: '', entries: [] });
+  const spent = (spending.data ?? []).reduce((sum, t) => sum + t.amount, 0);
+  const [demoTopUps, setDemoTopUps] = useState<any[]>([]);
+  const [amount, setAmount] = useState('100');
+  const balance = IS_DEMO ? demoTopUps.reduce((sum, t) => sum + t.amount, 25000) : wallet.data?.balance ?? 0;
+  const native = isNativeApp();
+  const waiting = wallet.data?.entries.find((e) => e.kind === 'top_up' && e.status === 'pending');
   const [showAddMoney, setShowAddMoney] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
 
@@ -59,7 +67,11 @@ export const ClientWallet: React.FC = () => {
     },
   ];
 
-  const transactions = !IS_DEMO ? (spending.data ?? []).map((t) => ({ id: t.id, type: 'debit', amount: t.amount, label: t.description, date: t.date, status: 'completed' })) : [
+  const transactions = !IS_DEMO ? [
+    ...(wallet.data?.entries ?? []).filter((e) => e.kind === 'top_up').map((e) => ({ id: `w${e.id}`, type: e.status === 'refused' ? 'refused' : 'credit', amount: e.amount, label: [e.label, entryState(e)].filter(Boolean).join(' : '), date: utc(e.created_at), status: e.status as string })),
+    ...(spending.data ?? []).map((t) => ({ id: t.id, type: 'debit', amount: t.amount, label: t.description, date: t.date, status: 'completed' })),
+  ].sort((a, b) => b.date.localeCompare(a.date)) : [
+    ...demoTopUps,
     { id: 1, type: 'credit', amount: 50000, label: 'Rechargement Orange Money', date: '2024-03-15', status: 'completed' },
     { id: 2, type: 'debit', amount: 15000, label: 'Paiement réparation - Ahmed B.', date: '2024-03-14', status: 'completed' },
     { id: 3, type: 'credit', amount: 25000, label: 'Rechargement Carte', date: '2024-03-10', status: 'completed' },
@@ -78,18 +90,21 @@ export const ClientWallet: React.FC = () => {
         
         {/* Balance Card */}
         <div className="bg-white/20 backdrop-blur-sm rounded-2xl p-6">
-          <p className="text-sm opacity-90 mb-1">{IS_DEMO ? 'Solde disponible' : 'Total dépensé'}</p>
+          <p className="text-sm opacity-90 mb-1">Solde disponible</p>
           <p className="text-4xl font-bold">{(balance / 100).toFixed(0)} <span className="text-lg font-normal opacity-80">MAD</span></p>
-          {IS_DEMO ? <button
+          {!native && <button
             onClick={() => setShowAddMoney(true)}
             className="mt-4 w-full py-3 bg-white text-emerald-600 rounded-xl font-bold hover:bg-emerald-50 transition-colors"
           >
             + Ajouter de l'argent
-          </button> : <p className="text-sm opacity-90">Vous réglez directement les professionnels. TomoBily ne garde pas votre argent.</p>}
+          </button>}
+          {!IS_DEMO && <p className="mt-3 text-sm opacity-90">Ce crédit paie vos packs. Les réparations et les pièces se règlent directement au professionnel. Total dépensé : {(spent / 100).toLocaleString('fr-FR')} MAD.</p>}
         </div>
       </div>
 
       <div className="px-4 py-6 space-y-6">
+        {waiting && wallet.data && <TopUpInstructions entry={waiting} instructions={wallet.data.instructions} />}
+        {wallet.error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{wallet.error}</p>}
         {/* Security Notice */}
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
           <div className="flex items-start gap-3">
@@ -126,7 +141,7 @@ export const ClientWallet: React.FC = () => {
                     </div>
                   </div>
                   <span className={`font-bold ${tx.type === 'credit' ? 'text-green-600' : 'text-red-600'}`}>
-                    {tx.type === 'credit' ? '+' : '-'}{(tx.amount / 100).toFixed(0)} MAD
+                    {tx.type === 'credit' ? '+' : tx.type === 'refused' ? '' : '-'}{(tx.amount / 100).toFixed(0)} MAD
                   </span>
                 </div>
               </div>
@@ -147,11 +162,15 @@ export const ClientWallet: React.FC = () => {
                 </button>
               </div>
 
+              {IS_DEMO ? <>
               {/* Amount Input */}
               <div className="mb-6">
                 <label className="text-sm font-medium text-slate-700 mb-2 block">Montant (MAD)</label>
                 <input
                   type="number"
+                  min={10}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
                   placeholder="100"
                   className="w-full p-4 border border-slate-200 rounded-xl text-2xl font-bold text-center focus:ring-2 focus:ring-emerald-500 outline-none"
                 />
@@ -203,11 +222,14 @@ export const ClientWallet: React.FC = () => {
 
               {/* Confirm Button */}
               <button
-                disabled={!selectedMethod}
+                disabled={!selectedMethod || !(Number(amount) >= 10)}
+                onClick={() => { setDemoTopUps([{ id: Date.now(), type: 'credit', amount: Math.round(Number(amount) * 100), label: `Rechargement ${paymentMethods.find((m) => m.id === selectedMethod)?.title}`, date: new Date().toISOString(), status: 'completed' }, ...demoTopUps]); setShowAddMoney(false); }}
                 className="w-full mt-6 py-4 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Confirmer le rechargement
               </button>
+              </> : wallet.data && <div className="space-y-3 pb-4"><TopUp data={wallet.data} reload={wallet.reload} />
+                <p className="text-sm text-slate-600">Le crédit sert à payer vos packs TomoBily. Il s'ajoute dès que nous confirmons votre paiement. Pour récupérer un reste, contactez-nous avant de supprimer votre compte.</p></div>}
             </div>
           </div>
         </div>

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
-import { IS_DEMO } from '../shared/runtime';
+import { MapPicker, mapUrl, type Position } from '../shared/MapPicker';
 import { useSection } from '../shared/section';
 import { mockClientData } from '../data/mockDataGlobal';
 import {
@@ -14,14 +13,16 @@ interface Address {
   label: string;
   address: string;
   isDefault: boolean;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export const CustomerAddresses: React.FC = () => {
-  const toast = useToast();
   const navigate = useNavigate();
   const { value: addresses, set: setAddresses } = useSection<Address[]>('addresses', mockClientData.addresses, [], true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
+  const [position, setPosition] = useState<Position | null>(null);
   const [formData, setFormData] = useState({
     label: '',
     address: '',
@@ -33,6 +34,8 @@ export const CustomerAddresses: React.FC = () => {
       id: `ADDR-${Date.now()}`,
       label: formData.label,
       address: formData.address,
+      lat: position?.lat ?? null,
+      lng: position?.lng ?? null,
       isDefault: formData.isDefault || addresses.length === 0,
     };
     setAddresses([...addresses.map((a) => (newAddress.isDefault ? { ...a, isDefault: false } : a)), newAddress]);
@@ -46,6 +49,8 @@ export const CustomerAddresses: React.FC = () => {
       ...a,
       label: formData.label,
       address: formData.address,
+      lat: position?.lat ?? null,
+      lng: position?.lng ?? null,
       isDefault: formData.isDefault,
     } : formData.isDefault ? { ...a, isDefault: false } : a));
     setEditingAddress(null);
@@ -64,6 +69,7 @@ export const CustomerAddresses: React.FC = () => {
 
   const openEditModal = (address: Address) => {
     setEditingAddress(address);
+    setPosition(address.lat != null && address.lng != null ? { lat: address.lat, lng: address.lng } : null);
     setFormData({
       label: address.label,
       address: address.address,
@@ -93,7 +99,7 @@ export const CustomerAddresses: React.FC = () => {
             </div>
           </div>
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={() => { setPosition(null); setShowAddModal(true); }}
             className="flex items-center gap-1 px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-medium hover:bg-emerald-700"
           >
             <Plus className="w-4 h-4" />
@@ -121,6 +127,7 @@ export const CustomerAddresses: React.FC = () => {
                   )}
                 </div>
                 <p className="text-sm text-slate-600">{address.address}</p>
+                {address.lat != null && address.lng != null && <a href={mapUrl({ lat: address.lat, lng: address.lng })} target="_blank" rel="noreferrer" className="text-xs font-medium text-emerald-700">Voir sur la carte</a>}
               </div>
               <div className="flex gap-2">
                 <button
@@ -155,28 +162,13 @@ export const CustomerAddresses: React.FC = () => {
             <MapPin className="w-16 h-16 text-slate-300 mx-auto mb-4" />
             <p className="text-slate-500 mb-4">Aucune adresse enregistrée</p>
             <button
-              onClick={() => setShowAddModal(true)}
+              onClick={() => { setPosition(null); setShowAddModal(true); }}
               className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium hover:bg-emerald-700"
             >
               Ajouter votre première adresse
             </button>
           </div>
         )}
-
-        {/* Map Preview */}
-        {IS_DEMO && <div className="bg-white rounded-2xl p-4 border border-slate-200">
-          <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
-            <Navigation className="w-5 h-5 text-emerald-600" />
-            Carte de vos adresses
-          </h3>
-          <div className="bg-gradient-to-br from-emerald-50 to-teal-50 rounded-xl h-48 flex items-center justify-center">
-            <div className="text-center">
-              <MapPin className="w-12 h-12 text-emerald-600 mx-auto mb-2" />
-              <p className="text-sm text-slate-600">{addresses.length} adresse{addresses.length > 1 ? 's' : ''} sur la carte</p>
-              <p className="text-xs text-slate-500 mt-1">(Intégration Google Maps à venir)</p>
-            </div>
-          </div>
-        </div>}
       </div>
 
       {/* Add/Edit Modal */}
@@ -223,31 +215,7 @@ export const CustomerAddresses: React.FC = () => {
                   />
                 </div>
 
-                {IS_DEMO && <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Simulate geolocation
-                      if (navigator.geolocation) {
-                        navigator.geolocation.getCurrentPosition(
-                          (position) => {
-                            setFormData({
-                              ...formData,
-                              address: `${position.coords.latitude.toFixed(4)}, ${position.coords.longitude.toFixed(4)}`,
-                            });
-                          },
-                          () => {
-                            toast('Impossible d\'obtenir votre position');
-                          }
-                        );
-                      }
-                    }}
-                    className="w-full flex items-center justify-center gap-2 py-2 text-blue-600 font-medium"
-                  >
-                    <Navigation className="w-4 h-4" />
-                    Utiliser ma position actuelle
-                  </button>
-                </div>}
+                <MapPicker value={position} onChange={(p) => { setPosition(p); if (p && !formData.address.trim()) setFormData({ ...formData, address: 'Point sur la carte' }); }} />
 
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
                   <div>

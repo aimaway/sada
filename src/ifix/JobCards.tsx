@@ -1,3 +1,4 @@
+import { mapUrl, splitPosition } from '../shared/MapPicker';
 import { useState } from 'react';
 import { Phone } from 'lucide-react';
 import { Button, Card, StatusBadge } from '../shared/components';
@@ -20,6 +21,12 @@ function CallLink({ contact }: { contact: NonNullable<AcceptedJob['contact']> })
 }
 
 /** Client : coordonnées du professionnel retenu, puis avis une fois l'intervention terminée. */
+function ContactAddress({ value }: { value?: string | null }) {
+  const { text, position } = splitPosition(value);
+  if (!text && !position) return null;
+  return <p className="text-xs text-slate-600">Adresse : {text} {position && <a href={mapUrl(position)} target="_blank" rel="noreferrer" className="font-semibold text-blue-600 underline">Ouvrir l'itinéraire</a>}</p>;
+}
+
 export function JobContactCard({ job }: { job: AcceptedJob }) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
@@ -40,7 +47,7 @@ export function JobContactCard({ job }: { job: AcceptedJob }) {
         <CallLink contact={job.contact} />
         <StatusBadge status={STATUS[job.status][0]} label={STATUS[job.status][1]} />
       </div>
-      {job.contact.address && <p className="text-xs text-slate-600">Adresse : {job.contact.address}</p>}
+      <ContactAddress value={job.contact.address} />
       {job.status === 'completed' && (job.reviewed ? <p className="text-sm text-slate-600">Merci pour votre avis.</p> : (
         <div className="space-y-2 border-t border-slate-100 pt-3">
           <p className="text-sm font-medium text-slate-800">Notez l’intervention</p>
@@ -83,7 +90,7 @@ export function ProviderJobCard({ job }: { job: AcceptedJob }) {
       {job.contact && (
         <div className="space-y-1">
           <CallLink contact={job.contact} />
-          {job.contact.address && <p className="text-xs text-slate-600">Adresse : {job.contact.address}</p>}
+          <ContactAddress value={job.contact.address} />
         </div>
       )}
       {error && errorText(error)}

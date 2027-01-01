@@ -3,6 +3,7 @@ API Marketplace TomoBily — demandes, distribution aux providers éligibles, of
 Réutilise les modèles existants (ServiceRequest, Offer, Job) et ajoute les colonnes
 nécessaires (catégorie, urgence, éligibilité, source AI) sans créer de tables en double.
 """
+import re
 from datetime import datetime, timedelta
 from typing import Annotated, List, Optional
 
@@ -295,7 +296,7 @@ def provider_inbox(db: Session = Depends(get_db), user: User = Depends(get_curre
             # Ne pas exposer l'identité/adresse exacte du client avant acceptation
             for private in ("customer_id", "eligible_provider_ids", "ai_session_id"):
                 d.pop(private, None)
-            d["address_masked"] = (r.address or "")[:8] + "…"
+            d["address_masked"] = re.sub(r"\s*\([-\d., ]+\)$", "", r.address or "")[:8] + "…"  # sans la position choisie sur la carte
             d["your_offer"] = any(o.provider_id == pp.id and o.status == "pending"
                                   for o in r.offers)
             visible.append(d)

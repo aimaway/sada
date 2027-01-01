@@ -257,6 +257,41 @@ try {
   await tuner.goto(`${BASE}/tuner/profile-edit`);
   await tuner.waitForFunction(() => document.querySelector('input[type=email]')?.value === 'atelier@example.com');
 
+  // Urgence, position, photo de la voiture et crédit du client
+  await client.context().grantPermissions(['geolocation'], { origin: BASE });
+  await client.context().setGeolocation({ latitude: 34.0331, longitude: -5.0003 });
+  await client.goto(`${BASE}/customer/home`);
+  await client.getByText('Mes packs').waitFor();
+  await client.getByRole('button', { name: /^Urgence/ }).click();
+  await client.getByText('Crevaison').first().waitFor();
+  await client.goto(`${BASE}/customer/new-request`);
+  await client.getByRole('button', { name: /^Urgence/ }).click();
+  await client.getByRole('button', { name: /batterie/i }).first().click();
+  await client.getByRole('button', { name: 'Suivant' }).click();
+  await client.getByRole('button', { name: 'Ma position actuelle' }).click();
+  await client.getByText('Point enregistré : 34.0331, -5.0003').waitFor();
+  await client.getByPlaceholder('Votre prix').fill('150');
+  await client.getByRole('button', { name: 'Envoyer' }).click();
+  await client.waitForURL('**/customer/offers');
+  await client.goto(`${BASE}/customer/profile/vehicles`);
+  await client.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  for (const [ph, v] of [['Ex: Dacia', 'Dacia'], ['Ex: Logan', 'Logan'], ['2020', '2019'], ['12345-A-1', '12345-A-6']]) await client.getByPlaceholder(ph).fill(v);
+  await client.locator('input[type=file]').setInputFiles({ name: 'auto.png', mimeType: 'image/png', buffer: png });
+  await client.getByRole('button', { name: 'Ajouter', exact: true }).last().click();
+  await client.getByText('Plaque : 12345-A-6').waitFor();
+  await client.reload();
+  await client.waitForFunction(() => document.querySelector('img[alt="Photo du véhicule"]')?.naturalWidth > 0);
+  await client.goto(`${BASE}/customer/wallet`);
+  await client.getByRole('button', { name: "+ Ajouter de l'argent" }).click();
+  await client.getByRole('button', { name: 'Recharger' }).click();
+  await client.getByText('à régler').first().waitFor();
+  await admin.goto(`${BASE}/admin/workspace`);
+  await admin.getByRole('button', { name: 'Argent reçu' }).click();
+  await admin.getByText('Aucune demande en attente').waitFor();
+  await client.goto(`${BASE}/packs?choisir=ifix-plus`);
+  await client.getByRole('button', { name: /Payer avec mon crédit/ }).click();
+  await client.getByText('Pack IFIX Plus actif').waitFor();
+
   // Chaque entrée du menu des quatre profils : vraie page, sans erreur ni débordement.
   const walk = async (p, from) => {
     await p.goto(BASE + from, { waitUntil: 'networkidle' });

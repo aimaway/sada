@@ -75,8 +75,9 @@ def put_section(key: str, body: SectionBody, db: Session = Depends(get_db), user
     data = TypeAdapter(kind).dump_python(value, mode="json")
     if many and len({x["id"] for x in data}) != len(data):
         raise HTTPException(422, "Deux éléments ont le même identifiant.")
-    if key == "documents":
-        ids = {x["file_id"] for x in data if x["file_id"]}
+    if key in ("documents", "vehicles"):
+        field = "file_id" if key == "documents" else "photo_id"
+        ids = {x[field] for x in data if x[field]}
         if ids and db.query(UserFile).filter(UserFile.id.in_(ids), UserFile.user_id == user.id).count() != len(ids):
             raise HTTPException(422, "Photo introuvable.")
     _sync_profile(db, user, key, data)
@@ -166,10 +167,11 @@ DEFAULT_RATE = {"mechanic": "JOB_COMMISSION_PERCENT", "seller": "COMMISSION_RATE
 
 
 @router.get("/wallet")
-def my_wallet(db: Session = Depends(get_db), user: User = Pro):
-    pp = _pp(db, user)
+def my_wallet(db: Session = Depends(get_db), user: User = Anyone):
+    client = user.role == "customer"
+    balance = wallet.credit(db, user.id) if client else _pp(db, user).wallet_balance or 0
     rows = db.query(WalletEntry).filter(WalletEntry.user_id == user.id).order_by(WalletEntry.id.desc()).limit(200).all()
-    return {"balance": pp.wallet_balance or 0, "rate": commission_percent(db, user.id, getattr(settings, DEFAULT_RATE[user.role])),
+    return {"balance": balance, "rate": None if client else commission_percent(db, user.id, getattr(settings, DEFAULT_RATE[user.role])),
             "instructions": settings.PAYMENT_INSTRUCTIONS, "entries": [_entry(e) for e in rows]}
 
 
@@ -180,10 +182,19 @@ class WalletBody(BaseModel):
 
 
 @router.post("/wallet/requests", status_code=201)
-def wallet_request(body: WalletBody, db: Session = Depends(get_db), user: User = Pro):
-    """Demande de rechargement ou de retrait. Le solde ne bouge que lorsque l'admin confirme."""
+def wallet_request(body: WalletBody, db: Session = Depends(get_db), user: User = Anyone):
+    """Demande de rechargement ou de retrait. Le solde ne bouge que lorsque l'admin confirme.
+
+    Le client recharge un credit reserve aux packs : il ne se retire pas et ne paie aucun professionnel.
+    """
     hit(f"wallet:{user.id}", 10, 3600)
-    pp = _pp(db, user, lock=True)
+    if user.role == "customer":
+        if body.kind == "payout":
+            raise HTTPException(403, "Réservé aux professionnels")
+        db.query(User).filter(User.id == user.id).with_for_update().first()
+        pp = None
+    else:
+        pp = _pp(db, user, lock=True)
     waiting = db.query(WalletEntry).filter(WalletEntry.user_id == user.id, WalletEntry.status == "pending", WalletEntry.kind == body.kind)
     if waiting.first():
         raise HTTPException(409, "Une demande est déjà en attente.")
@@ -219,7 +230,7 @@ def decide_wallet(entry_id: int, decision: Literal["confirm", "refuse"], db: Ses
     if not e or e.status != "pending":
         raise HTTPException(409, "Cette demande n'est plus en attente")
     pp = db.query(ProviderProfile).filter(ProviderProfile.user_id == e.user_id).with_for_update().first()
-    if decision == "confirm":
+    if decision == "confirm" and pp:  # le credit d'un client est la somme de ses lignes confirmees
         if e.amount < 0 and -e.amount > (pp.wallet_balance or 0):
             raise HTTPException(409, "Le solde ne couvre plus ce retrait.")
         pp.wallet_balance = (pp.wallet_balance or 0) + e.amount

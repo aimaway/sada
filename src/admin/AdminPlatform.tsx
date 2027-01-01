@@ -87,7 +87,7 @@ export function PacksControl() {
       <Tabs value={tab} onChange={setTab} items={[['pending', 'À confirmer'], ['paid', 'Payés'], ['plans', 'Offres et prix'], ['experts', 'Conversations']]} />
       <Err error={act.error || orders.error} />
       {(tab === 'pending' || tab === 'paid') && (orders.data?.items.length ? orders.data.items.map((o: any) => (
-        <Card key={o.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">{o.user.name || o.user.phone}, {o.plan.name}</p><p className="text-sm text-slate-600">{mad(o.amount)}, {o.reference}, {o.method === 'cmi' ? 'carte' : 'virement ou espèces'}, {date(o.created_at)}</p></div>
+        <Card key={o.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">{o.user.name || o.user.phone}, {o.plan.name}</p><p className="text-sm text-slate-600">{mad(o.amount)}, {o.reference}, {o.method === 'cmi' ? 'carte' : o.method === 'wallet' ? 'crédit' : 'virement ou espèces'}, {date(o.created_at)}</p></div>
           {o.status === 'pending' && <span className="flex gap-2"><Button size="sm" disabled={act.busy} onClick={() => confirm(`Avez-vous bien reçu ${mad(o.amount)} avec la référence ${o.reference} ?`) && decide(o.id, 'confirm')}>Paiement reçu</Button><Button size="sm" variant="ghost" disabled={act.busy} onClick={() => confirm('Annuler cette commande ?') && decide(o.id, 'cancel')}>Annuler</Button></span>}</Card>)) : <Empty>{tab === 'pending' ? 'Aucun paiement à confirmer.' : 'Aucun pack payé.'}</Empty>)}
       {tab === 'plans' && plans.data?.items.map((p: any) => <PlanRow key={p.id + String(p.price) + p.active} p={p} reload={plans.reload} />)}
       {tab === 'experts' && (threads.data?.items.length ? threads.data.items.map((t: any) => <Card key={t.id} className="flex justify-between gap-3 p-4 text-sm"><span>{t.vehicle}{t.expert ? `, ${t.expert}` : ''}{t.rating ? `, ${t.rating}/5` : ''}</span><Pill>{({ open: 'Sans expert', active: 'En cours', closed: 'Terminée', cancelled: 'Annulée' } as any)[t.status]}</Pill></Card>) : <Empty>Aucune conversation.</Empty>)}
@@ -95,7 +95,7 @@ export function PacksControl() {
   );
 }
 
-const ROLE: Record<string, string> = { mechanic: 'Mécanicien', seller: 'Vendeur', tuner: 'Préparateur' };
+const ROLE: Record<string, string> = { customer: 'Client', mechanic: 'Mécanicien', seller: 'Vendeur', tuner: 'Préparateur' };
 const PIECE: Record<string, string> = { id_card: "Carte d'identité", workshop: "Photo de l'atelier", certificate: 'Certificat', insurance: 'Assurance', reference: 'Référence' };
 const ACCOUNT: Record<string, string> = { bank: 'Virement', orange_money: 'Orange Money', inwi_money: 'inwi Money', iam: 'Maroc Telecom' };
 
