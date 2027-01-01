@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { portalApi } from '../shared/apiClient';
 import { useApp } from '../shared/context';
 import { getPortalConfig } from '../shared/portalConfig';
 import { IS_DEMO, isRouteLive } from '../shared/runtime';
@@ -128,9 +129,14 @@ export function PortalSidebar({
           <LogOut className="h-4 w-4" />
           Déconnexion
         </button>
-        {IS_DEMO && <button
-          onClick={() => {
-            if (confirm('Êtes-vous sûr de vouloir supprimer votre compte ?')) {
+        {user?.role !== 'admin' && <button
+          onClick={async () => {
+            if (confirm('Supprimer définitivement votre compte ?')) {
+              if (!IS_DEMO) {
+                try { await portalApi('/api/v1/users/me/delete', { method: 'POST' }); logout(); navigate('/'); }
+                catch (e: any) { toast(e.message); }
+                return;
+              }
               toast('Compte supprimé (simulation)');
               navigate('/');
             }

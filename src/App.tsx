@@ -75,6 +75,9 @@ const AdminRequests = lazyNamed(() => import('./admin/AdminApp'), 'AdminRequests
 const AdminUsers = lazyNamed(() => import('./admin/AdminApp'), 'AdminUsers');
 const AdminSettingsPage = lazyNamed(() => import('./admin/AdminApp'), 'AdminSettingsPage');
 const AdminDisputes = lazyNamed(() => import('./admin/AdminApp'), 'AdminDisputes');
+const AdminPlatformPage = lazyNamed(() => import('./admin/AdminApp'), 'AdminPlatformPage');
+const AdminPacksPage = lazyNamed(() => import('./admin/AdminApp'), 'AdminPacksPage');
+const LiveScreens: React.LazyExoticComponent<React.ComponentType<{ path: string }>> = lazyNamed(() => import('./live/LiveScreens'), 'LiveScreens');
 const AdminAudit = lazyNamed(() => import('./admin/AdminApp'), 'AdminAudit');
 
 // Phase 2 Components
@@ -178,8 +181,15 @@ function ProtectedRoute({ children, role }: { children: React.ReactNode; role: s
   return <>{children}</>;
 }
 
+// Écrans des modules (src/live), chargés à la demande.
+const LIVE_SCREEN = /^\/(seller|tuner)(\/(login|profile-setup))?$|^\/(store|tuning|partners|packs|ifix|notifications|experts(\/\d+)?)$/;
+
 // Écrans qui ont déjà un équivalent branché sur l'API.
 const LIVE_REDIRECTS: Record<string, string> = {
+  '/customer/ifix': '/ifix', '/customer/shop': '/store', '/mechanic/shop': '/store', '/customer/orders': '/store',
+  '/customer/plans': '/packs', '/mechanic/plans': '/packs', '/seller/plans': '/packs', '/tuner/plans': '/packs', '/customer/notifications': '/notifications',
+  '/seller/portal': '/seller', '/seller/orders': '/seller', '/seller/products': '/seller', '/seller/register': '/seller/login',
+  '/tuner/portal': '/tuner', '/tuner/requests': '/tuner', '/tuner/register': '/tuner/login', '/seller/partnerships': '/partners',
   '/mechanic/home': '/mechanic/inbox', '/mechanic/dashboard': '/mechanic/inbox',
   '/mechanic/jobs': '/mechanic/inbox', '/customer/requests': '/customer/offers', '/customer/home': '/customer/offers',
   '/customer/explain-problem': '/customer/new-request',
@@ -189,8 +199,9 @@ function AppRoutes() {
   const { pathname } = useLocation();
   if (!isRouteLive(pathname)) {
     const to = LIVE_REDIRECTS[pathname];
-    return to ? <Navigate to={to} replace /> : <ComingSoon />;
+    return to && isRouteLive(to) ? <Navigate to={to} replace /> : <ComingSoon />;
   }
+  if (!IS_DEMO && LIVE_SCREEN.test(pathname)) return P(<LiveScreens path={pathname} />);
   return (
     <Routes>
       {/* Landing */}
@@ -329,6 +340,8 @@ function AppRoutes() {
       <Route path="/admin/users" element={<ProtectedRoute role="admin"><PortalSidebar title="Utilisateurs" autoShell={false}>{P(<AdminUsers />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/admin/settings" element={<ProtectedRoute role="admin"><PortalSidebar title="Paramètres plateforme" autoShell={false}>{P(<AdminSettingsPage />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/admin/disputes" element={<ProtectedRoute role="admin"><PortalSidebar title="Litiges" autoShell={false}>{P(<AdminDisputes />)}</PortalSidebar></ProtectedRoute>} />
+      {!IS_DEMO && <Route path="/admin/platform" element={<ProtectedRoute role="admin"><PortalSidebar title="Modules et connecteurs" autoShell={false}>{P(<AdminPlatformPage />)}</PortalSidebar></ProtectedRoute>} />}
+      {!IS_DEMO && <Route path="/admin/packs" element={<ProtectedRoute role="admin"><PortalSidebar title="Packs" autoShell={false}>{P(<AdminPacksPage />)}</PortalSidebar></ProtectedRoute>} />}
       <Route path="/admin/audit" element={<ProtectedRoute role="admin"><PortalSidebar title="Journal d'audit" autoShell={false}>{P(<AdminAudit />)}</PortalSidebar></ProtectedRoute>} />
 
       {/* Phase 2 - Two-Wheelers & Pros */}

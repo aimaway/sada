@@ -26,6 +26,10 @@ services:
     volumes: [uploads:/srv/uploads]
     depends_on:
       db: { condition: service_healthy }
+    healthcheck:  # repond une fois les migrations terminees
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 24
 
   worker:
     build: ../backend
@@ -33,7 +37,8 @@ services:
     command: ["python", "-m", "app.workers.auto_close"]
     env_file: prod.env
     environment: *api_env
-    depends_on: [api]
+    depends_on:
+      api: { condition: service_healthy }
 
   web:
     image: caddy:2
@@ -46,5 +51,23 @@ services:
       - ../dist:/srv/front:ro
       - caddy:/data
     depends_on: [api]
+
+  backup:  # base et fichiers, chaque nuit, 14 jours. A copier aussi hors du serveur.
+    image: postgres:16
+    restart: unless-stopped
+    environment: { PGPASSWORD: "${DB_PASSWORD:?}" }
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        while true; do
+          d=$$(date +%F)
+          pg_dump -h db -U tomobily -Fc tomobily > /backups/$$d.part && mv /backups/$$d.part /backups/$$d.dump || echo "SAUVEGARDE ECHOUEE"
+          tar -czf /backups/$$d-fichiers.tgz -C /uploads . || echo "SAUVEGARDE DES FICHIERS ECHOUEE"
+          find /backups -type f -mtime +14 -delete
+          sleep 86400
+        done
+    volumes: ["./backups:/backups", "uploads:/uploads:ro"]
+    depends_on:
+      db: { condition: service_healthy }
 
 volumes: { db: {}, uploads: {}, caddy: {} }

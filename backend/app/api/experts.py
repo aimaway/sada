@@ -89,7 +89,7 @@ def open_thread(body: ThreadBody, tasks: BackgroundTasks, db: Session = Depends(
         from app.api.ifix_ai import summary_for
         summary = summary_for(db, body.ai_session_id, user.id)
     t = ExpertThread(customer_id=user.id, subject=body.subject.strip(), vehicle_summary=body.vehicle_summary.strip(),
-                     category_id=body.category_id, ai_summary=summary, last_activity_at=datetime.utcnow())
+                     category_id=body.category_id, ai_summary=summary, created_at=datetime.utcnow(), last_activity_at=datetime.utcnow())
     db.add(t)
     db.flush()
     pros = (db.query(ProviderProfile, User).join(User, User.id == ProviderProfile.user_id)

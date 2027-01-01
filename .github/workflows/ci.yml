@@ -153,5 +153,8 @@ jobs:
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/v1/users/me)" = 401
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/v1/seller/products)" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 308
+          curl -sk https://localhost/api/v1/modules | grep '"store":false'  # tout est ferme avant la decision de l'admin
+          for i in $(seq 20); do ls backups/*.dump && break; sleep 1; done
+          docker compose --env-file prod.env exec -T db pg_restore --list < "$(ls backups/*.dump | head -1)" | grep -c 'TABLE DATA'
           curl -skI https://localhost/ | grep -i content-security-policy
           curl -skI https://localhost/api/v1/plans | grep -i strict-transport-security

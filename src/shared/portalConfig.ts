@@ -1,3 +1,4 @@
+import { IS_DEMO } from './runtime';
 import {
   User, Car, MapPin, CreditCard, Bell, Shield, HelpCircle, FileText, LogOut,
   ChevronRight, Star, Award, Gift, Trash2, Globe, Settings as SettingsIcon,
@@ -215,6 +216,9 @@ const adminSections: PortalMenuSection[] = [
       { id: 'users', label: 'Utilisateurs', route: '/admin/users', icon: Users },
       { id: 'verification', label: 'Vérifications', route: '/admin/verification', icon: Shield },
       { id: 'disputes', label: 'Litiges', route: '/admin/disputes', icon: AlertTriangle },
+      ...(IS_DEMO ? [] : [{ id: 'control', label: 'Modules et connecteurs', route: '/admin/platform', icon: SettingsIcon },
+        { id: 'packs', label: 'Packs', route: '/admin/packs', icon: Award }]),
+      { id: 'audit', label: "Journal d'audit", route: '/admin/audit', icon: FileText },
       { id: 'settings', label: 'Paramètres', route: '/admin/settings', icon: SettingsIcon },
     ],
   },
@@ -268,8 +272,44 @@ export const portalConfigs: Record<string, PortalRoleConfig> = {
   },
 };
 
+// Hors démo : uniquement les écrans branchés. PortalSidebar retire ceux des modules fermés.
+const L = {
+  ifix: { id: 'ifix', label: 'IFIX AI', route: '/ifix', icon: AlertTriangle },
+  experts: { id: 'experts', label: 'Experts', route: '/experts', icon: Users },
+  store: { id: 'store', label: 'Boutique de pièces', route: '/store', icon: ShoppingBag },
+  partners: { id: 'partners', label: 'Partenariats', route: '/partners', icon: Briefcase },
+  packs: { id: 'packs', label: 'Packs', route: '/packs', icon: Award },
+  notifications: { id: 'notifications', label: 'Notifications', route: '/notifications', icon: Bell },
+};
+const live = (items: PortalMenuItem[]): PortalMenuSection[] => [{ id: 'live', title: 'Menu', color: 'bg-slate-100 text-slate-600', items }];
+const LIVE: Record<string, [string, string, PortalMenuSection[]]> = {
+  customer: ['/customer/offers', 'Mes demandes', live([
+    { id: 'new', label: 'Nouvelle demande', route: '/customer/new-request', icon: Wrench },
+    { id: 'offers', label: 'Demandes et offres', route: '/customer/offers', icon: Inbox },
+    L.ifix, L.experts, L.store,
+    { id: 'tuning', label: 'Préparation auto', route: '/tuning', icon: Palette },
+    L.packs, L.notifications,
+    { id: 'info', label: 'Mon profil', route: '/customer/profile/info', icon: User },
+  ])],
+  mechanic: ['/mechanic/inbox', 'Mes demandes', live([
+    { id: 'inbox', label: 'Demandes et interventions', route: '/mechanic/inbox', icon: Inbox },
+    L.experts, L.store, L.partners, L.packs, L.notifications,
+    { id: 'profile', label: 'Mon profil', route: '/mechanic/profile-setup', icon: User },
+  ])],
+  seller: ['/seller', 'Ma boutique', live([
+    { id: 'seller', label: 'Ma boutique', route: '/seller', icon: Store }, L.partners, L.packs, L.notifications,
+    { id: 'profile', label: 'Mon profil', route: '/seller/profile-setup', icon: User },
+  ])],
+  tuner: ['/tuner', 'Mon atelier', live([
+    { id: 'tuner', label: 'Mon atelier', route: '/tuner', icon: FolderKanban }, L.partners, L.packs, L.notifications,
+    { id: 'profile', label: 'Mon profil', route: '/tuner/profile-setup', icon: User },
+  ])],
+};
+
 export function getPortalConfig(role?: string): PortalRoleConfig {
-  return portalConfigs[role || 'customer'] || portalConfigs.customer;
+  const config = portalConfigs[role || 'customer'] ?? portalConfigs.customer;
+  const own = IS_DEMO ? undefined : LIVE[role || 'customer'];
+  return own ? { ...config, landingRoute: own[0], landingLabel: own[1], sections: own[2] } : config;
 }
 
 export { ChevronRight, LogOut, Trash2 };

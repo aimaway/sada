@@ -24,7 +24,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.core.platform import active_subscription, limits_for
+from app.core.platform import active_subscription, limits_for, module_on
+from app.core.rate_limit import hit
 from app.core.rbac import get_current_user
 from app.database import get_db
 from app.models import (
@@ -129,6 +130,7 @@ def discover(
     rows = (db.query(ProviderProfile)
             .join(User, User.id == ProviderProfile.user_id)
             .filter(ProviderProfile.user_id != user.id,
+                    ProviderProfile.verification_status.in_(("approved", "verified")),
                     User.status == "active")
             .all())
     results = []
@@ -208,12 +210,19 @@ def invite(body: InviteBody, user: User = Depends(get_current_user), db: Session
     if existing:
         raise HTTPException(status_code=409, detail="Une invitation active ou un partenariat existe déjà avec ce professionnel.")
 
-    inv = PartnershipInvitation(
-        inviter_user_id=user.id, invitee_user_id=target.user_id,
-        inviter_provider_id=me.id, invitee_provider_id=target.id,
-        status=PartnershipStatus.PENDING.value, message=body.message,
-    )
-    db.add(inv)
+    # Une invitation refusee ou retiree est relancee : une seule ligne par paire.
+    inv = db.query(PartnershipInvitation).filter(PartnershipInvitation.inviter_provider_id == me.id,
+                                                 PartnershipInvitation.invitee_provider_id == target.id).first()
+    if inv:
+        hit(f"reinvite:{inv.id}", 2, 30 * 86400)
+        inv.status, inv.message, inv.responded_at = PartnershipStatus.PENDING.value, body.message, None
+    else:
+        inv = PartnershipInvitation(
+            inviter_user_id=user.id, invitee_user_id=target.user_id,
+            inviter_provider_id=me.id, invitee_provider_id=target.id,
+            status=PartnershipStatus.PENDING.value, message=body.message,
+        )
+        db.add(inv)
     db.flush()
     db.add(Notification(
         user_id=target.user_id, type="partnership_invite",
@@ -262,8 +271,41 @@ def list_partners(user: User = Depends(get_current_user), db: Session = Depends(
     out = []
     for i in acc:
         as_inviter = i.inviter_user_id == user.id
-        out.append(_serialize(i, db, as_inviter))
+        other = db.query(ProviderProfile).filter(
+            ProviderProfile.id == (i.invitee_provider_id if as_inviter else i.inviter_provider_id)).first()
+        account = db.get(User, other.user_id) if other else None
+        out.append({**_serialize(i, db, as_inviter), "discount_percent": (i.extra or {}).get("discount", 0),
+                    # Coordonnees : seulement une fois le partenariat accepte des deux cotes.
+                    "contact": {"phone": account.phone, "address": ", ".join(filter(None, [other.address, other.city]))} if account else None})
     return {"items": out}
+
+
+class DiscountBody(BaseModel):
+    percent: int = Field(ge=0, le=50)
+
+
+@router.put("/partners/{invitation_id}/discount")
+def set_discount(invitation_id: int, body: DiscountBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Remise du vendeur pour ce partenaire, appliquee par le serveur a chaque commande."""
+    inv = db.query(PartnershipInvitation).filter(
+        PartnershipInvitation.id == invitation_id, PartnershipInvitation.status == PartnershipStatus.ACCEPTED.value,
+        (PartnershipInvitation.inviter_user_id == user.id) | (PartnershipInvitation.invitee_user_id == user.id)).first()
+    if not inv or user.role != "seller":
+        raise HTTPException(status_code=404, detail="Partenariat introuvable.")
+    inv.extra = {**(inv.extra or {}), "discount": body.percent}
+    db.commit()
+    return {"ok": True, "discount_percent": body.percent}
+
+
+def partner_discounts(db: Session, user: User) -> dict:
+    """{identifiant du vendeur: remise} pour un professionnel partenaire."""
+    if user.role not in ("mechanic", "tuner") or not module_on("partnerships"):
+        return {}
+    rows = db.query(PartnershipInvitation).filter(
+        PartnershipInvitation.status == PartnershipStatus.ACCEPTED.value,
+        (PartnershipInvitation.inviter_user_id == user.id) | (PartnershipInvitation.invitee_user_id == user.id))
+    return {(i.invitee_provider_id if i.inviter_user_id == user.id else i.inviter_provider_id): (i.extra or {}).get("discount", 0)
+            for i in rows}
 
 
 class RespondBody(BaseModel):

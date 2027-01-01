@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { portalApi } from '../shared/apiClient';
+import { useApp } from '../shared/context';
+import { API_BASE, IS_DEMO } from '../shared/runtime';
 import {
   ArrowLeft, Loader2, Search, ShoppingCart, Trash2, Plus, Minus, Package,
   AlertCircle, CheckCircle2, MapPin, Store, XCircle, RefreshCw, Truck,
@@ -49,6 +51,8 @@ const DELIVERY_MODES = [
 ] as const;
 
 export const MechanicStoreScreen: React.FC = () => {
+  const client = useApp().user?.role === 'customer';
+  const modes = client ? [{ id: 'custom_address', label: 'Livraison à mon adresse', icon: MapPin }, { id: 'pickup', label: 'Retrait chez le vendeur', icon: Truck }] as const : DELIVERY_MODES;
   const [view, setView] = useState<'catalog' | 'detail' | 'cart' | 'confirm' | 'done' | 'orders'>('catalog');
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => {
@@ -127,7 +131,7 @@ export const MechanicStoreScreen: React.FC = () => {
   useEffect(() => { if (view === 'cart' && cartLines.length) fetchQuote(); if (!cartLines.length) setQuote(null); /* eslint-disable-next-line */ }, [view, cart]);
 
   // ---- livraison ----
-  const [mode, setMode] = useState<(typeof DELIVERY_MODES)[number]['id']>('business_address');
+  const [mode, setMode] = useState<(typeof DELIVERY_MODES)[number]['id']>(client ? 'custom_address' : 'business_address');
   const [addr, setAddr] = useState({ full_name: '', phone: '', address_line: '', city: '', postal_code: '' });
   const [notes, setNotes] = useState('');
 
@@ -225,8 +229,7 @@ export const MechanicStoreScreen: React.FC = () => {
         <>
           <Header title="Boutique pièces détachées" />
           <p className="text-xs text-slate-500 mb-3">
-            Catalogue identique à celui des clients — mêmes prix vendeurs, aucun tarif spécial appliqué.
-            Les montants sont recalculés par le serveur à chaque étape.
+            Vous payez le vendeur à la livraison ou au retrait.
           </p>
           <form className="flex gap-2 mb-4" onSubmit={(e) => { e.preventDefault(); loadCatalog(); }}>
             <div className="relative flex-1">
@@ -248,7 +251,7 @@ export const MechanicStoreScreen: React.FC = () => {
                     <div key={p.id} className="border border-slate-200 rounded-xl p-4 bg-white hover:shadow-md transition">
                       <button onClick={() => openDetail(p.id)} className="text-left w-full">
                         <div className="h-24 mb-3 rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center">
-                          {p.main_image ? <img src={p.main_image} alt={p.name} className="object-cover w-full h-full" /> : <Package className="text-slate-300" size={32} />}
+                          {p.main_image ? <img src={API_BASE + p.main_image} alt={p.name} className="object-cover w-full h-full" /> : <Package className="text-slate-300" size={32} />}
                         </div>
                         <h3 className="font-semibold text-sm text-slate-900 line-clamp-2">{p.name}</h3>
                         <p className="text-xs text-slate-500 mt-0.5">{p.seller.business_name}{p.seller.city ? ` — ${p.seller.city}` : ''}</p>
@@ -277,7 +280,7 @@ export const MechanicStoreScreen: React.FC = () => {
             <Header title={detail.name} back={() => setView('catalog')} />
             <div className="grid md:grid-cols-2 gap-6">
               <div className="rounded-xl bg-slate-100 h-64 flex items-center justify-center overflow-hidden">
-                {detail.main_image ? <img src={detail.main_image} alt={detail.name} className="object-contain max-h-full" /> : <Package size={48} className="text-slate-300" />}
+                {detail.main_image ? <img src={API_BASE + detail.main_image} alt={detail.name} className="object-contain max-h-full" /> : <Package size={48} className="text-slate-300" />}
               </div>
               <div>
                 <p className="text-2xl font-bold text-blue-700">{fmt(detail.price)}</p>
@@ -311,7 +314,7 @@ export const MechanicStoreScreen: React.FC = () => {
                 return (
                   <div key={idStr} className="flex items-center gap-3 border border-slate-200 rounded-xl p-3 bg-white">
                     <div className="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-                      {p?.main_image ? <img src={p.main_image} className="object-cover w-full h-full rounded-lg" alt="" /> : <Package size={18} className="text-slate-400" />}
+                      {p?.main_image ? <img src={API_BASE + p.main_image} className="object-cover w-full h-full rounded-lg" alt="" /> : <Package size={18} className="text-slate-400" />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-slate-900 truncate">{p?.name || `Produit #${idStr}`}</p>
@@ -353,7 +356,7 @@ export const MechanicStoreScreen: React.FC = () => {
             <div>
               <h3 className="font-semibold text-sm mb-2">Lieu de livraison / retrait</h3>
               <div className="grid sm:grid-cols-2 gap-2">
-                {DELIVERY_MODES.map((m) => (
+                {modes.map((m) => (
                   <label key={m.id} className={`flex items-center gap-2 border rounded-lg p-3 cursor-pointer text-sm ${mode === m.id ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'}`}>
                     <input type="radio" name="dm" checked={mode === m.id} onChange={() => setMode(m.id)} />
                     <m.icon size={15} className="text-slate-500" /> {m.label}
@@ -401,9 +404,9 @@ export const MechanicStoreScreen: React.FC = () => {
           <Header title="Commande créée" back={() => setView('catalog')} />
           <div className="border border-emerald-200 bg-emerald-50 rounded-xl p-4 max-w-xl">
             <p className="flex items-center gap-2 font-semibold text-emerald-800"><CheckCircle2 size={18} /> {placed.order_number}</p>
-            <p className="text-sm text-emerald-900 mt-1">Total : {fmt(placed.totals.total)} — statut paiement : <b>{placed.payment_status}</b>.</p>
+            <p className="text-sm text-emerald-900 mt-1">Total : {fmt(placed.totals.total)}</p>
             <p className="text-xs text-slate-600 mt-2">{placed.note}</p>
-            {!paidInfo ? (
+            {!IS_DEMO ? null : !paidInfo ? (
               <div className="mt-3">
                 <Btn onClick={paySimulated} disabled={paying}>{paying ? 'Paiement…' : 'Payer (simulation démo)'}</Btn>
               </div>

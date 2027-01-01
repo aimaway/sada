@@ -1,16 +1,22 @@
 """Profil des vendeurs et des préparateurs. Un nouveau profil attend la validation de l'admin."""
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.platform import module_on
 from app.core.rate_limit import hit
 from app.core.rbac import get_current_user, require_role
+from app.core.session import clear_session
 from app.core.uploads import save_images
 from app.database import get_db
-from app.models import Notification, ProviderProfile, ProviderType, User
+from app.models import (
+    ExpertThread, Job, JobStatus, Notification, Order, Product, ProviderProfile, ProviderType, ServiceRequest, TuningRequest,
+    TuningService, User,
+)
+from app.models.seller import OrderStatus, ProductStatus
 
 router = APIRouter(prefix="/api/v1", tags=["Profil professionnel"])
 VERIFIED = ("approved", "verified")
@@ -82,4 +88,41 @@ def mark_read(db: Session = Depends(get_db), user: User = Depends(get_current_us
     db.query(Notification).filter(Notification.user_id == user.id, Notification.read.isnot(True)) \
         .update({"read": True})
     db.commit()
+    return {"ok": True}
+
+
+@router.post("/users/me/delete")
+def delete_me(response: Response, db: Session = Depends(get_db), user: User = Depends(require_role("customer", "mechanic", "seller", "tuner"))):
+    """Suppression demandee par la personne (exigee par les stores et la loi 09-08).
+
+    Les interventions et commandes passees restent, rattachees a un compte anonyme.
+    """
+    pp = db.query(ProviderProfile).filter(ProviderProfile.user_id == user.id).first()
+    pid = pp.id if pp else -1
+    busy = (db.query(Job).filter(or_(Job.customer_id == user.id, Job.provider_id == pid),
+                                 Job.status.notin_((JobStatus.COMPLETED, JobStatus.AUTO_CLOSED, JobStatus.CANCELLED))).first()
+            or db.query(Order).filter(or_(Order.customer_id == user.id, Order.seller_id == pid),
+                                      Order.status.notin_((OrderStatus.DELIVERED, OrderStatus.CANCELLED))).first()
+            or db.query(TuningRequest).filter(or_(TuningRequest.customer_id == user.id, TuningRequest.tuner_id == pid),
+                                              TuningRequest.status == "in_progress").first()
+            or db.query(ExpertThread).filter(or_(ExpertThread.customer_id == user.id, ExpertThread.provider_id == pid),
+                                             ExpertThread.status == "active").first())
+    if busy:
+        raise HTTPException(409, "Terminez d'abord vos interventions, commandes et conversations en cours.")
+    db.query(ServiceRequest).filter(ServiceRequest.customer_id == user.id, ServiceRequest.status == "open").update({"status": "cancelled"})
+    db.query(TuningRequest).filter(TuningRequest.customer_id == user.id, TuningRequest.status.in_(("available", "quoted"))) \
+        .update({"status": "cancelled"})
+    db.query(ExpertThread).filter(ExpertThread.customer_id == user.id, ExpertThread.status == "open").update({"status": "cancelled"})
+    db.query(Notification).filter(Notification.user_id == user.id).delete()
+    if pp:
+        db.query(Product).filter(Product.seller_id == pp.id).update({"status": ProductStatus.ARCHIVED})
+        db.query(TuningService).filter(TuningService.tuner_id == pp.id).update({"is_available": False})
+        pp.name, pp.bio, pp.address, pp.verification_status, pp.is_online = "Compte supprimé", None, None, "deleted", False
+        pp.verified = False
+    account = db.get(User, user.id)
+    account.phone, account.full_name, account.email = f"supprime-{user.id}", "Compte supprimé", None
+    account.password_hash, account.status = "!", "deleted"
+    account.session_version = (account.session_version or 0) + 1
+    db.commit()
+    clear_session(response)
     return {"ok": True}

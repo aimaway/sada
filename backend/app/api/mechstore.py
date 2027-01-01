@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.rbac import get_current_user
 from app.database import get_db
+from app.api.partnerships import partner_discounts
 from app.core.platform import commission_percent
 from app.core.rate_limit import hit
 from app.services.alerts import alert
@@ -39,14 +40,10 @@ VERIFIED = ("approved", "verified")
 router = APIRouter(prefix="/store", tags=["Mechanic Store"])
 
 
-def _effective_unit_price(p: Product) -> int:
-    """Prix de vente reel (centimes), identique pour clients et mecaniciens.
-
-    Remise eventuelle du vendeur appliquee de facon deterministe (arrondi centime).
-    Aucun tarif professionnel ni majoration : le meme prix s'applique partout.
-    """
+def _effective_unit_price(p: Product, partner: int = 0) -> int:
+    """Prix de vente en centimes : remise du produit ou remise partenaire, la plus forte des deux."""
     price = int(p.price)
-    disc = int(p.discount_percent or 0)
+    disc = max(int(p.discount_percent or 0), partner)
     if disc > 0:
         price = price - (price * disc) // 100
     return max(price, 0)
@@ -85,13 +82,14 @@ def list_products(
         query = query.filter(Product.category_id == category_id)
     total = query.count()
     rows = query.order_by(Product.is_featured.desc(), Product.published_at.desc()).offset(offset).limit(min(limit, 100)).all()
+    partner = partner_discounts(db, user)
     items = []
     for p in rows:
         items.append({
             "id": p.id, "name": p.name, "slug": p.slug, "sku": p.sku,
             "short_description": p.short_description,
-            "price": _effective_unit_price(p), "list_price": int(p.price),
-            "discount_percent": int(p.discount_percent or 0),
+            "price": _effective_unit_price(p, partner.get(p.seller_id, 0)), "list_price": int(p.price),
+            "discount_percent": max(int(p.discount_percent or 0), partner.get(p.seller_id, 0)),
             "currency": p.currency,
             "in_stock": (p.stock_quantity or 0) > 0,
             "stock_quantity": int(p.stock_quantity or 0),
@@ -118,11 +116,12 @@ def product_detail(product_id: int, user: User = Depends(get_current_user), db: 
     if not p:
         raise HTTPException(status_code=404, detail="Produit introuvable.")
     cat = db.query(ProductCategory).filter(ProductCategory.id == p.category_id).first()
+    partner = partner_discounts(db, user).get(p.seller_id, 0)
     return {
         "id": p.id, "name": p.name, "slug": p.slug, "sku": p.sku,
         "description": p.description, "short_description": p.short_description,
-        "price": _effective_unit_price(p), "list_price": int(p.price),
-        "discount_percent": int(p.discount_percent or 0), "currency": p.currency,
+        "price": _effective_unit_price(p, partner), "list_price": int(p.price),
+        "discount_percent": max(int(p.discount_percent or 0), partner), "currency": p.currency,
         "stock_quantity": int(p.stock_quantity or 0), "in_stock": (p.stock_quantity or 0) > 0,
         "category": {"id": cat.id, "name": cat.name} if cat else None,
         "compatible_makes": p.compatible_makes or [],
@@ -198,7 +197,7 @@ def quote(body: CreateOrderBody, user: User = Depends(get_current_user), db: Ses
     La commission vendeur n'apparait pas ici (elle est retenue sur la part vendeur,
     jamais ajoutee au total acheteur) — transparence totale des frais acheteur.
     """
-    lines, subtotal, errors = _price_lines(body, db)
+    lines, subtotal, errors = _price_lines(body, db, user)
     if errors:
         raise HTTPException(status_code=409, detail={"message": "Certains articles ne sont plus disponibles.", "errors": errors})
     ship = _shipping_fee(lines)
@@ -212,7 +211,8 @@ def quote(body: CreateOrderBody, user: User = Depends(get_current_user), db: Ses
     }
 
 
-def _price_lines(body: CreateOrderBody, db: Session):
+def _price_lines(body: CreateOrderBody, db: Session, user: User):
+    partner = partner_discounts(db, user)
     lines = []
     subtotal = 0
     errors = []
@@ -228,7 +228,7 @@ def _price_lines(body: CreateOrderBody, db: Session):
         su = db.query(User).filter(User.id == seller.user_id).first() if seller else None
         if not seller or seller.verification_status not in VERIFIED or not su or su.status != "active":
             errors.append({"product_id": ln.product_id, "reason": "seller_inactive"}); continue
-        unit = _effective_unit_price(p)
+        unit = _effective_unit_price(p, partner.get(p.seller_id, 0))
         avail = int(p.stock_quantity or 0)
         if ln.quantity > avail:
             errors.append({"product_id": ln.product_id, "reason": "insufficient_stock", "available": avail}); continue
@@ -274,7 +274,7 @@ def create_order(body: CreateOrderBody, tasks: BackgroundTasks, user: User = Dep
         if existing:
             return {"ok": True, "order_id": existing.id, "replayed": True}
 
-    lines, subtotal, errors = _price_lines(body, db)
+    lines, subtotal, errors = _price_lines(body, db, user)
     if errors:
         raise HTTPException(status_code=409, detail={"message": "Certains articles ne sont plus disponibles.", "errors": errors})
 

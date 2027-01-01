@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL,
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], // micro simulé
+});
 const errors = [];
 
 async function open() {
@@ -93,6 +96,135 @@ try {
   await client.getByRole('button', { name: 'Envoyer mon avis' }).click();
   await client.getByText('Merci pour votre avis').waitFor();
 
+  // ---- Modules : tout part de la console admin ----
+  for (const p of [admin, client, pro]) p.on('dialog', (d) => d.accept());
+  await admin.goto(`${BASE}/admin/platform`);
+  const consignes = admin.locator('form', { hasText: 'Consignes de paiement manuel' });
+  await consignes.locator('textarea').fill('Virement au compte de la CI');
+  await consignes.getByRole('button', { name: 'Enregistrer' }).click();
+  await consignes.getByRole('button', { name: 'Retirer' }).waitFor();
+  await admin.getByRole('switch', { name: 'Préparation auto' }).click();
+  await admin.locator('[role=switch][aria-label="Préparation auto"][aria-checked=false]').waitFor();
+  await client.goto(`${BASE}/tuning`);
+  await client.getByText(/bientôt/i).first().waitFor(); // module fermé par l'admin
+  await admin.getByRole('switch', { name: 'Préparation auto' }).click();
+  await admin.locator('[role=switch][aria-label="Préparation auto"][aria-checked=true]').waitFor();
+  const approve = async (name) => {
+    await admin.goto(`${BASE}/admin/verification`);
+    await admin.getByText(name).waitFor();
+    await admin.getByRole('button', { name: 'Approuver' }).first().click();
+    await admin.getByText(name).waitFor({ state: 'detached' });
+  };
+
+  // Vendeur, puis commande du client
+  const seller = await open();
+  seller.on('dialog', (d) => d.accept());
+  await login(seller, 'seller', '613000003');
+  await seller.waitForURL('**/seller/profile-setup');
+  await seller.getByLabel('Nom').fill('Pièces Atlas');
+  await seller.getByLabel('Adresse').fill('5 rue du Garage');
+  await seller.getByRole('button', { name: 'Envoyer mon inscription' }).click();
+  await seller.getByText('Profil en cours de vérification').waitFor();
+  await approve('Pièces Atlas');
+  await seller.getByRole('tab', { name: 'Produits' }).click();
+  await seller.getByRole('button', { name: 'Ajouter un produit' }).click();
+  await seller.getByLabel('Nom du produit').fill('Plaquettes Logan');
+  await seller.getByLabel('Référence').fill('PL-1');
+  await seller.getByLabel('Prix (MAD)').fill('250');
+  await seller.getByLabel('Stock').fill('4');
+  await seller.getByRole('button', { name: 'Enregistrer' }).click();
+  await seller.getByText('4 en stock').waitFor();
+
+  await client.goto(`${BASE}/store`);
+  await client.getByRole('button', { name: 'Ajouter' }).click();
+  await client.getByRole('button', { name: /Panier/ }).click();
+  await client.getByRole('button', { name: 'Passer à la commande' }).click();
+  await client.getByText('Retrait chez le vendeur').click();
+  await client.getByRole('button', { name: /confirmer|commander/i }).last().click();
+  await client.getByText('Commande créée').waitFor();
+  await seller.getByRole('tab', { name: 'Commandes' }).click();
+  for (const step of ['Confirmer', 'Préparer', 'Marquer expédiée', 'Livrée et payée']) await seller.getByRole('button', { name: step }).click();
+  await seller.getByText('Livrée', { exact: true }).waitFor();
+
+  // Préparateur : prestation, devis accepté, projet terminé
+  const tuner = await open();
+  tuner.on('dialog', (d) => d.accept());
+  await login(tuner, 'tuner', '613000004');
+  await tuner.waitForURL('**/tuner/profile-setup');
+  await tuner.getByLabel('Nom').fill('Atlas Racing');
+  await tuner.getByLabel('Adresse').fill('9 rue du Circuit');
+  await tuner.getByRole('button', { name: 'Envoyer mon inscription' }).click();
+  await tuner.getByText('Profil en cours de vérification').waitFor();
+  await approve('Atlas Racing');
+  await tuner.getByRole('tab', { name: 'Prestations' }).click();
+  await tuner.getByRole('button', { name: 'Ajouter une prestation' }).click();
+  await tuner.getByLabel('Prestation', { exact: true }).fill('Ligne inox');
+  await tuner.getByLabel('À partir de (MAD)').fill('3000');
+  await tuner.getByRole('button', { name: 'Enregistrer' }).click();
+  await tuner.getByText('Ligne inox').waitFor();
+  await client.goto(`${BASE}/tuning`);
+  await client.getByRole('button', { name: 'Demander un devis' }).click();
+  await client.getByLabel('Marque').fill('Golf');
+  await client.getByLabel('Modèle').fill('7');
+  await client.getByLabel('Année').fill('2018');
+  await client.getByLabel(/Ce que vous voulez/).fill('Une ligne plus discrète');
+  await client.getByRole('button', { name: 'Envoyer' }).click();
+  await client.getByText('Golf 7 2018').waitFor();
+  await tuner.getByRole('tab', { name: 'Demandes' }).click();
+  await tuner.getByRole('button', { name: 'Envoyer un devis' }).click();
+  await tuner.getByLabel('Titre').fill('Ligne inox complète');
+  await tuner.getByLabel('Travaux prévus').fill('Pose et réglage complets');
+  await tuner.getByLabel('Prix total (MAD)').fill('3500');
+  await tuner.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  await tuner.getByText('Devis envoyé').waitFor();
+  await client.goto(`${BASE}/tuning`);
+  await client.getByRole('tab', { name: 'Mes projets' }).click();
+  await client.getByRole('button', { name: 'Accepter le devis' }).click();
+  await client.getByText('En cours').waitFor();
+  await tuner.reload();
+  await tuner.getByLabel('Étape suivante').selectOption('completed');
+  await tuner.getByRole('button', { name: 'Ajouter aux réalisations' }).waitFor();
+
+  // IFIX, pack payé par virement, puis conversation vocale avec le mécanicien
+  await client.goto(`${BASE}/ifix`);
+  await client.getByLabel('Votre voiture').fill('Dacia Logan 2019');
+  await client.getByLabel('Votre message').fill("Ma voiture ne démarre pas, j'entends un clic");
+  await client.getByRole('button', { name: 'Envoyer' }).click();
+  await client.getByText(/Câble rouge/).waitFor();
+  await client.getByRole('button', { name: 'Parler à un mécanicien expert' }).click();
+  await client.getByRole('button', { name: 'Voir les packs' }).click();
+  await client.getByRole('button', { name: 'Choisir IFIX Solo' }).click();
+  await client.getByRole('button', { name: 'Virement ou espèces' }).click();
+  await client.getByText('Virement au compte de la CI').waitFor();
+  await admin.goto(`${BASE}/admin/packs`);
+  await admin.getByRole('button', { name: 'Paiement reçu' }).click();
+  await admin.getByText('Aucun paiement à confirmer').waitFor();
+  await client.goto(`${BASE}/experts`);
+  await client.getByLabel('Votre voiture').fill('Dacia Logan 2019');
+  await client.getByLabel(/Que se passe-t-il/).fill('Toujours ce clic au démarrage');
+  await client.getByRole('button', { name: 'Envoyer' }).click();
+  await client.waitForURL(/experts\/\d+/);
+  await pro.goto(`${BASE}/experts`);
+  await pro.getByRole('button', { name: 'Répondre' }).click();
+  await pro.waitForURL(/experts\/\d+/);
+  await pro.getByRole('button', { name: 'Note vocale' }).click();
+  await pro.waitForTimeout(1500);
+  await pro.getByRole('button', { name: "Terminer l'enregistrement" }).click();
+  await client.getByRole('button', { name: 'Écouter la note vocale' }).click();
+  await client.waitForFunction(() => document.querySelector('audio')?.currentTime > 0.1); // le son est vraiment lu
+  await client.getByRole('button', { name: '5 sur 5' }).click();
+  await client.getByRole('button', { name: 'Terminer' }).click();
+  await client.getByText('Cette conversation est terminée').waitFor();
+
+  for (const [p, paths] of [[client, ['/store', '/tuning', '/packs', '/ifix', '/experts', '/notifications']], [pro, ['/store', '/partners', '/packs', '/experts']],
+    [seller, ['/seller', '/partners', '/packs']], [tuner, ['/tuner', '/partners', '/packs']], [admin, ['/admin/platform', '/admin/packs']]]) {
+    for (const path of paths) {
+      await p.goto(BASE + path, { waitUntil: 'networkidle' });
+      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `débordement horizontal sur ${path}`);
+    }
+  }
+
+  await client.goto(`${BASE}/customer/offers`);
   const visible = await client.evaluate(() => document.cookie + JSON.stringify(localStorage));
   assert(!/eyJ/.test(visible), 'jeton de session lisible par JavaScript');
   const [cookie] = await client.context().cookies();

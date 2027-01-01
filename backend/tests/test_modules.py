@@ -364,9 +364,22 @@ def test_partenariat_mecanicien_vendeur(monkeypatch):
     pid = next(x["provider_id"] for x in found if x["business_name"] == "Garage Rif")
     client.post(f"{V}/partnerships/invite", headers=v, json={"target_provider_id": pid})
     recu = ok(client.get(f"{V}/partnerships/invitations", headers=m))
-    inv = recu["received"][0]["id"]
-    ok(client.post(f"{V}/partnerships/invitations/{inv}/respond", headers=m, json={"accept": True}))
-    assert ok(client.get(f"{V}/partnerships/partners", headers=m))["items"]
+    inv = recu["incoming"][0]["id"]
+    ok(client.post(f"{V}/partnerships/invitations/{inv}/respond", headers=m, json={"action": "accept"}))
+    assert ok(client.get(f"{V}/partnerships/partners", headers=m))["items"][0]["contact"]["phone"] == "+212613000050"
+
+    # Remise partenaire : calculee par le serveur, pour ce mecanicien seulement
+    with SessionLocal() as db:
+        cat = db.query(ProductCategory).first().id
+    p = ok(client.post(f"{V}/seller/products", headers=v, json={
+        "name": "Batterie Rif", "sku": "RIF-1", "category_id": cat, "price": 100000, "stock_quantity": 3, "status": "active"}), 201)
+    remise = f"{V}/partnerships/partners/{inv}/discount"
+    assert client.put(remise, headers=m, json={"percent": 50}).status_code == 404
+    ok(client.put(remise, headers=v, json={"percent": 10}))
+    panier = {"items": [{"product_id": p["id"], "quantity": 1}], "delivery_mode": "pickup"}
+    assert ok(client.post(f"{V}/store/orders/quote", headers=m, json=panier))["total"] == 90000
+    autre = otp_login("0613000053", "customer", "Hors partenariat")
+    assert ok(client.post(f"{V}/store/orders/quote", headers=autre, json=panier))["total"] == 100000
 
 
 def test_plans_sans_droits_non_vendables():
@@ -376,3 +389,14 @@ def test_plans_sans_droits_non_vendables():
             db.commit()
     c = otp_login("0613000052", "customer", "Client Plan")
     assert "ancien" not in [p["slug"] for p in ok(client.get(f"{V}/packs", headers=c))["plans"]]
+
+
+def test_suppression_de_compte():
+    c = otp_login("0613000060", "customer", "Au revoir")
+    ok(client.post(f"{V}/users/me/delete", headers=c))
+    assert client.get(f"{V}/users/me", headers=c).status_code == 401
+    with SessionLocal() as db:
+        assert not db.query(User).filter(User.phone == "+212613000060").first()
+        assert not db.query(User).filter(User.full_name == "Au revoir").first()
+    nouveau = otp_login("0613000060", "mechanic", "De retour")  # le numero est libre
+    assert ok(client.get(f"{V}/users/me", headers=nouveau))

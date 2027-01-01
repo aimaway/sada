@@ -1,9 +1,11 @@
+import { PacksControl, PlatformControl } from './AdminPlatform';
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { Card, Button, StatusBadge } from '../shared/components';
 import { api, adminLogin, setSession } from './apiClient';
+import { IS_DEMO } from '../shared/runtime';
 import { Turnstile, TURNSTILE_ON } from '../shared/Turnstile';
 import { ArrowLeft, LayoutDashboard, Users, FileCheck, Briefcase, AlertTriangle, Settings, ScrollText, TrendingUp, CheckCircle2, XCircle, Clock, Wallet, Search, Shield, Wrench, Ban, RotateCcw, KeyRound, Trash2, UserPlus } from 'lucide-react';
 
@@ -39,6 +41,7 @@ export function DataSourceBanner() {
     const off = onDataSourceChange(setSrc);
     return () => { off(); };
   }, []);
+  if (!IS_DEMO) return null;
   const enhanced = isDemoMode || src === 'mock';
   return (
     <div className={`mb-6 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 text-sm ${enhanced ? 'border-violet-200 bg-violet-50 text-violet-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
@@ -107,6 +110,8 @@ export function AdminLogin() {
 function AdminLayout({ children, activeTab }: { children: React.ReactNode; activeTab: string }) {
   const { logout } = useApp();
   const navigate = useNavigate();
+  // Hors démo, le menu est celui de PortalSidebar : un seul suffit.
+  if (!IS_DEMO) return <div className="mx-auto max-w-7xl p-4 sm:p-6">{children}</div>;
   const tabs = [
     { id: 'dashboard', icon: <LayoutDashboard className="w-5 h-5" />, label: 'Dashboard' },
     { id: 'verification', icon: <FileCheck className="w-5 h-5" />, label: 'Vérification' },
@@ -278,7 +283,7 @@ export function AdminUsers() {
     catch (e: any) { toast(e.message); }
   };
   const resetPw = async (id: number) => {
-    const pw = prompt('Nouveau mot de passe (min 6 caractères) ?');
+    const pw = prompt('Nouveau mot de passe (8 caractères au minimum) ?');
     if (!pw) return;
     try { await api(`/api/v1/admin/users/${id}/reset-password`, { method: 'PUT', body: { password: pw } }); toast('Mot de passe réinitialisé.'); }
     catch (e: any) { toast(e.message); }
@@ -292,7 +297,8 @@ export function AdminUsers() {
     const full_name = prompt('Nom complet ?'); if (!full_name) return;
     const phone = prompt('Téléphone (+212…) ?'); if (!phone) return;
     const roleNew = prompt('Rôle (customer/mechanic/tuner/seller/admin) ?', 'customer') || 'customer';
-    try { await api('/api/v1/admin/users', { method: 'POST', body: { full_name, phone, role: roleNew } }); users.reload(); }
+    const password = prompt('Mot de passe provisoire (8 caractères au minimum) ?'); if (!password) return;
+    try { await api('/api/v1/admin/users', { method: 'POST', body: { full_name, phone, role: roleNew, password } }); users.reload(); }
     catch (e: any) { toast(e.message); }
   };
   return (
@@ -432,3 +438,6 @@ export function AdminSettingsPage() {
     </AdminLayout>
   );
 }
+
+export const AdminPlatformPage = () => <AdminLayout activeTab="settings"><PlatformControl /></AdminLayout>;
+export const AdminPacksPage = () => <AdminLayout activeTab="settings"><PacksControl /></AdminLayout>;
