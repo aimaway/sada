@@ -23,6 +23,8 @@ export function PhoneLogin({ role }: { role: keyof typeof TITLE }) {
   const [step, setStep] = useState<'phone' | 'code' | 'totp'>('phone');
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [round, setRound] = useState(0);
+  // Renvoyé par l'API en test uniquement : elle refuse de démarrer ainsi en production.
+  const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -45,7 +47,8 @@ export function PhoneLogin({ role }: { role: keyof typeof TITLE }) {
   };
 
   const send = run(async () => {
-    await portalApi('/api/v1/auth/otp/request', { method: 'POST', body: { phone, role, captcha_token: captcha } });
+    const res = await portalApi('/api/v1/auth/otp/request', { method: 'POST', body: { phone, role, captcha_token: captcha } });
+    setDevCode(res.dev_code ?? null);
     setCode(''); setStep('code');
   });
   const verify = run(async () => {
@@ -81,6 +84,7 @@ export function PhoneLogin({ role }: { role: keyof typeof TITLE }) {
           </label>
         )}
         {step !== 'totp' && <Turnstile key={round} onToken={setCaptcha} />}
+        {step === 'code' && devCode && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Serveur de test, aucun SMS envoyé. Code : <strong className="select-all">{devCode}</strong></p>}
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <Button fullWidth size="lg" type="submit" disabled={busy || (step === 'phone' ? phone.length < 9 || (TURNSTILE_ON && !captcha) : code.length !== 6)}>
           {busy ? 'Patientez…' : step === 'phone' ? 'Recevoir le code' : 'Se connecter'}

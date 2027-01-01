@@ -62,15 +62,19 @@ Restaurer : `docker compose --env-file prod.env exec -T db pg_restore -U tomobil
 1. Un mécanicien s'inscrit, vous l'appelez, puis vous le validez dans Admin > Vérifications.
 2. Une demande sans mécanicien disponible reste visible dans Admin > Demandes : traitez-la à la main.
 3. Le paiement se fait en direct entre le client et le mécanicien. La commission (10 %) est
-   enregistrée dans `wallet_balance` : elle est à facturer manuellement.
-
+   déduite du portefeuille du professionnel, qui le recharge en suivant vos consignes de paiement.
 4. Les vendeurs et les préparateurs encaissent eux-mêmes. Leur commission s'ajoute à leur solde.
-5. Un mécanicien expert reçoit un crédit par conversation terminée, déduit de ses commissions.
+5. Chaque jour, ouvrez Admin > Portefeuilles et pièces : confirmez un rechargement quand l'argent est arrivé,
+   un retrait quand vous l'avez envoyé, et vérifiez les pièces d'identité.
+6. Un mécanicien expert reçoit un crédit par conversation terminée, déduit de ses commissions.
 
 ## Pas encore fait
 
 - Paiement en ligne des réparations et des commandes ; renouvellement automatique des packs.
 - Notifications push des applications ; achats intégrés Apple et Google.
+- Notifications par email et WhatsApp ; argent des clients conservé dans l'application (il faut un agrément).
+- Anglais ; traduction arabe partielle. Carte avec position en direct ; vidéos du portfolio ; parrainage.
+- Jours et horaires du mécanicien affichés aux clients, mais sans filtrer les demandes. Seul « En ligne » les coupe.
 - Tri des mécaniciens par ville : lancez une ville à la fois.
 - Photos dans les demandes de réparation, rapport d'inspection PDF, flottes.
 - Alerte en cas de panne ; double authentification obligatoire pour l'admin.
