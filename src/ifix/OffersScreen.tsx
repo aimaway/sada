@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useApp } from '../shared/context';
+import { useApp, resolveDemoIdentity } from '../shared/context';
 import { Card, Button, StatusBadge, EmptyState } from '../shared/components';
 import { IfixMascot } from './IfixMascot';
 import {
@@ -41,7 +41,7 @@ export function OffersScreen({ initialRequestId }: { initialRequestId?: string }
 
   const { loading, error } = useMarketSync();
 
-  const { user } = useApp();
+  const user = resolveDemoIdentity(useApp().user);
   const customerId = user?.id ?? 'u_c1';
   const liveRequests = listRequestsForCustomer(customerId);
   const jobs = jobsForCustomer(customerId);

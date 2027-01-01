@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell, Settings, Bot, Wrench, ShoppingCart, Car, Search, Gift,
-  FileText, CalendarClock, ClipboardList, Receipt, Sparkles, ArrowRight,
+  FileText, CalendarClock, ClipboardList, Receipt, Sparkles, ArrowRight, AlertTriangle, MapPin, Gauge,
 } from 'lucide-react';
 import { useApp } from '../shared/context';
 import { portalApi } from '../shared/apiClient';
-import { isRouteLive } from '../shared/runtime';
+import { IS_DEMO, isRouteLive } from '../shared/runtime';
+import { HomePacks } from '../live/HomePacks';
+import { VehiclePhoto } from '../live/VehiclePhoto';
 
 // ============================================
 // TOMOBILY — Customer Command Center Dashboard
@@ -22,7 +24,7 @@ interface DashStats {
   upcoming_bookings: number;
   total_spent_centimes: number;
 }
-interface Vehicle { make?: string; model?: string; year?: number; plate?: string; mileage?: number; next_service_km?: number; }
+interface Vehicle { make?: string; model?: string; year?: number; plate?: string; mileage?: number; next_service_km?: number; photo_id?: number | null }
 interface DashData {
   ok: boolean;
   stats: DashStats;
@@ -99,6 +101,10 @@ export const CustomerDashboard: React.FC = () => {
     { label: 'Demander un service', desc: 'Décrivez votre besoin, recevez des offres', to: '/customer/new-request', icon: <Wrench className="w-6 h-6" />, color: 'bg-indigo-50 text-indigo-600 border-indigo-100' },
     { label: 'Boutique auto', desc: 'Pièces et accessoires', to: '/customer/shop', icon: <ShoppingCart className="w-6 h-6" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100' },
     { label: 'Gérer mes véhicules', desc: 'Kilométrage, entretien, historique', to: '/customer/vehicles', icon: <Car className="w-6 h-6" />, color: 'bg-amber-50 text-amber-600 border-amber-100' },
+    { label: 'Urgence', desc: 'Batterie, crevaison ou panne sur la route', to: '/customer/new-request?family=0', icon: <AlertTriangle className="w-6 h-6" />, color: 'bg-red-50 text-red-600 border-red-100' },
+    { label: 'Mes documents', desc: 'Assurance, visite technique, vignette', to: '/customer/documents-manage', icon: <FileText className="w-6 h-6" />, color: 'bg-slate-50 text-slate-600 border-slate-200' },
+    { label: 'Mes adresses', desc: 'Votre position ou un point sur la carte', to: '/customer/profile/addresses', icon: <MapPin className="w-6 h-6" />, color: 'bg-purple-50 text-purple-600 border-purple-100' },
+    ...(IS_DEMO ? [] : [{ label: 'Préparation auto', desc: 'Stages, échappement, suspension', to: '/tuning', icon: <Gauge className="w-6 h-6" />, color: 'bg-orange-50 text-orange-600 border-orange-100' }]),
   ].filter((a) => isRouteLive(a.to));
 
   return (
@@ -177,6 +183,8 @@ export const CustomerDashboard: React.FC = () => {
         </div>
       </div>
 
+      <HomePacks />
+
       <div className="grid lg:grid-cols-2 gap-6">
         {/* 5. Mon véhicule */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
@@ -195,8 +203,9 @@ export const CustomerDashboard: React.FC = () => {
           ) : (
             <div className="space-y-2">
               {vehicles.slice(0, 3).map((v, i) => (
-                <div key={i} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
-                  <div>
+                <div key={i} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl gap-3">
+                  <VehiclePhoto id={v.photo_id} className="h-12 w-12" />
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-slate-800">{v.make ?? ''} {v.model ?? ''} {v.year ? `· ${v.year}` : ''}</p>
                     <p className="text-xs text-slate-500">{v.plate ?? 'Plaque non renseignée'}{v.mileage ? ` · ${new Intl.NumberFormat('fr-FR').format(v.mileage)} km` : ''}</p>
                   </div>

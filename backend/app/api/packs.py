@@ -23,6 +23,7 @@ from app.core.rate_limit import hit
 from app.core.rbac import get_current_user
 from app.database import get_db
 from app.models import Notification, PackOrder, Plan, Subscription, User
+from app.services import wallet
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/packs", tags=["Packs"], dependencies=[Depends(require_module("packs"))])
@@ -86,13 +87,14 @@ def overview(db: Session = Depends(get_db), user: User = Depends(get_current_use
         "pending": order_dict(*pending) if pending else None,
         "instructions": settings.PAYMENT_INSTRUCTIONS,
         "card_payment": cmi_ready(),
+        "wallet_balance": wallet.available(db, user),
         "days": DAYS,
     }
 
 
 class OrderBody(BaseModel):
     slug: str = Field(max_length=50)
-    method: Literal["manual", "cmi"] = "manual"
+    method: Literal["manual", "cmi", "wallet"] = "manual"
 
 
 @router.post("/orders", status_code=201)
@@ -105,11 +107,17 @@ def create_order(body: OrderBody, db: Session = Depends(get_db), user: User = De
         raise HTTPException(503, "Le paiement par carte n'est pas encore disponible.")
     if body.method == "manual" and not settings.PAYMENT_INSTRUCTIONS:
         raise HTTPException(503, "Aucun moyen de paiement n'est encore disponible. Réessayez bientôt.")
+    if body.method == "wallet" and not wallet.pay(db, user, plan.price, f"Pack {plan.name}"):
+        db.rollback()
+        raise HTTPException(409, "Votre crédit ne suffit pas. Rechargez-le d'abord.")
     db.query(PackOrder).filter(PackOrder.user_id == user.id, PackOrder.status == "pending",
                                PackOrder.method == "manual").update({"status": "cancelled"})
     order = PackOrder(reference=f"PK{secrets.token_hex(5).upper()}", user_id=user.id, plan_id=plan.id,
                       amount=plan.price, method=body.method)
     db.add(order)
+    if body.method == "wallet":
+        db.flush()
+        activate(db, order)
     db.commit()
     db.refresh(order)
     out = {"order": order_dict(order, plan), "instructions": settings.PAYMENT_INSTRUCTIONS}

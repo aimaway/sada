@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { portalApi } from '../shared/apiClient';
 import { useRemote, utc } from '../shared/section';
 
-export interface WalletEntry { id: number; amount: number; kind: 'commission' | 'credit' | 'top_up' | 'payout'; label: string; status: 'done' | 'pending' | 'refused'; method: string | null; reference: string | null; created_at: string }
+export interface WalletEntry { id: number; amount: number; kind: 'commission' | 'credit' | 'top_up' | 'payout' | 'pack'; label: string; status: 'done' | 'pending' | 'refused'; method: string | null; reference: string | null; created_at: string }
 export interface WalletData { balance: number; rate: number | null; instructions: string; entries: WalletEntry[] }
 
 /** Portefeuille du professionnel. `demo` garde les exemples de l'écran d'origine. */

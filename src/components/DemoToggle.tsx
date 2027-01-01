@@ -13,16 +13,16 @@ export const DemoToggle: React.FC = () => {
   return (
     <button
       onClick={toggleDemoMode}
-      className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 rounded-full shadow-lg transition-all hover:scale-105 ${
+      className={`fixed right-0 top-1/2 z-50 flex items-center gap-1.5 rounded-l-full py-1.5 pl-3 pr-2 opacity-80 shadow-lg transition-all hover:opacity-100 ${
         isDemoMode
           ? 'bg-emerald-600 text-white hover:bg-emerald-700'
           : 'bg-slate-700 text-white hover:bg-slate-800'
       }`}
       title={isDemoMode ? 'Mode Démo Activé — cliquez pour passer en Live (API réelle)' : 'Mode Production — cliquez pour repasser en Démo'}
     >
-      {isDemoMode ? <Play className="w-5 h-5" /> : <Pause className="w-5 h-5" />}
-      <span className="font-medium text-sm">
-        {isDemoMode ? '🎭 Démo (mock)' : '⚡ Live (API)'}
+      {isDemoMode ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+      <span className="font-medium text-xs">
+        {isDemoMode ? 'Démo' : 'Live'}
       </span>
     </button>
   );

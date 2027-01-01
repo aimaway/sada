@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { IS_DEMO } from '../shared/runtime';
+import { useToast } from '../shared/notify';
+import { removePhoto, uploadVehiclePhoto, VehiclePhoto } from '../live/VehiclePhoto';
 import { useSection } from '../shared/section';
 import { mockClientData } from '../data/mockDataGlobal';
 import {
@@ -17,6 +19,9 @@ interface Vehicle {
   mileage: number;
   lastService: string | null;
   next_service_km?: number | null;
+  photo_id?: number | null;
+  /** Démo : aperçu local. */
+  photoUrl?: string;
 }
 
 export const CustomerVehicles: React.FC = () => {
@@ -34,7 +39,22 @@ export const CustomerVehicles: React.FC = () => {
     nextService: '',
   });
 
-  const handleAdd = () => {
+  const toast = useToast();
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = (file: File | null) => { if (preview && !IS_DEMO) URL.revokeObjectURL(preview); setPhoto(file); setPreview(file ? URL.createObjectURL(file) : null); };
+  /** Envoie la photo choisie ; `null` si l'envoi échoue. */
+  const photoFields = async (): Promise<Pick<Vehicle, 'photo_id' | 'photoUrl'> | null> => {
+    if (!photo) return {};
+    if (IS_DEMO) return { photoUrl: preview ?? undefined };
+    setBusy(true);
+    try { return { photo_id: await uploadVehiclePhoto(photo) }; } catch (e: any) { toast(e.message); return null; } finally { setBusy(false); }
+  };
+
+  const handleAdd = async () => {
+    const extra = await photoFields();
+    if (!extra) return;
     const newVehicle: Vehicle = {
       id: `VEH-${Date.now()}`,
       make: formData.make,
@@ -44,14 +64,19 @@ export const CustomerVehicles: React.FC = () => {
       mileage: parseInt(formData.mileage) || 0,
       lastService: IS_DEMO ? new Date().toISOString().split('T')[0] : formData.lastService || null,
       next_service_km: parseInt(formData.nextService) || null,
+      ...extra,
     };
     setVehicles([...vehicles, newVehicle]);
+    pick(null);
     setShowAddModal(false);
     setFormData({ make: '', model: '', year: '', plate: '', mileage: '', lastService: '', nextService: '' });
   };
 
-  const handleEdit = () => {
+  const handleEdit = async () => {
     if (!editingVehicle) return;
+    const extra = await photoFields();
+    if (!extra) return;
+    const old = extra.photo_id ? editingVehicle.photo_id : null;
     setVehicles(vehicles.map(v => v.id === editingVehicle.id ? {
       ...v,
       make: formData.make,
@@ -61,18 +86,23 @@ export const CustomerVehicles: React.FC = () => {
       mileage: parseInt(formData.mileage) || 0,
       lastService: formData.lastService || v.lastService,
       next_service_km: parseInt(formData.nextService) || null,
+      ...extra,
     } : v));
+    removePhoto(old);
+    pick(null);
     setEditingVehicle(null);
     setFormData({ make: '', model: '', year: '', plate: '', mileage: '', lastService: '', nextService: '' });
   };
 
   const handleDelete = (id: string) => {
     if (confirm('Êtes-vous sûr de vouloir supprimer ce véhicule ?')) {
+      removePhoto(vehicles.find((v) => v.id === id)?.photo_id);
       setVehicles(vehicles.filter(v => v.id !== id));
     }
   };
 
   const openEditModal = (vehicle: Vehicle) => {
+    pick(null);
     setEditingVehicle(vehicle);
     setFormData({
       make: vehicle.make,
@@ -114,9 +144,7 @@ export const CustomerVehicles: React.FC = () => {
         {vehicles.map((vehicle) => (
           <div key={vehicle.id} className="bg-white rounded-2xl p-4 border border-slate-200">
             <div className="flex items-start gap-4 mb-4">
-              <div className="w-16 h-16 bg-slate-100 rounded-xl flex items-center justify-center text-3xl">
-                🚗
-              </div>
+              <VehiclePhoto id={vehicle.photo_id} url={vehicle.photoUrl} className="h-20 w-20" />
               <div className="flex-1">
                 <h3 className="font-bold text-slate-800">
                   {vehicle.year} {vehicle.make} {vehicle.model}
@@ -211,6 +239,7 @@ export const CustomerVehicles: React.FC = () => {
                 </h2>
                 <button
                   onClick={() => {
+                    pick(null);
                     setShowAddModal(false);
                     setEditingVehicle(null);
                     setFormData({ make: '', model: '', year: '', plate: '', mileage: '', lastService: '', nextService: '' });
@@ -222,6 +251,13 @@ export const CustomerVehicles: React.FC = () => {
               </div>
 
               <div className="space-y-4">
+                <div className="flex items-center gap-4">
+                  <VehiclePhoto id={editingVehicle?.photo_id} url={preview ?? editingVehicle?.photoUrl} className="h-20 w-28" />
+                  <label className="cursor-pointer rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-emerald-500">
+                    {preview || editingVehicle?.photo_id || editingVehicle?.photoUrl ? 'Changer la photo' : 'Ajouter une photo'}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+                  </label>
+                </div>
                 <div>
                   <label className="text-sm font-medium text-slate-700 mb-2 block">Marque *</label>
                   <input
@@ -287,7 +323,7 @@ export const CustomerVehicles: React.FC = () => {
 
                 <button
                   onClick={editingVehicle ? handleEdit : handleAdd}
-                  disabled={!formData.make || !formData.model || !formData.year || !formData.plate}
+                  disabled={busy || !formData.make || !formData.model || !formData.year || !formData.plate}
                   className="w-full py-4 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <Save className="w-5 h-5" />

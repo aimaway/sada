@@ -24,7 +24,7 @@ export function PacksScreen() {
   const [chosen, setChosen] = useState<string | null>(() => new URLSearchParams(location.search).get('choisir'));
   const d = s.data;
   const native = isNativeApp();
-  const order = (slug: string, method: 'manual' | 'cmi') => act.run(async () => {
+  const order = (slug: string, method: 'manual' | 'cmi' | 'wallet') => act.run(async () => {
     const r = await portalApi('/api/v1/packs/orders', { method: 'POST', body: { slug, method } });
     if (r.redirect) leaveFor(r.redirect); else { setChosen(null); await s.reload(); }
   });
@@ -43,9 +43,10 @@ export function PacksScreen() {
           <div className="flex items-baseline justify-between gap-3"><h2 className="text-lg font-semibold">{p.name}</h2><p><strong className="text-lg">{mad(p.price)}</strong> <span className="text-sm text-slate-500">pour {d.days} jours</span></p></div>
           <ul className="space-y-1.5 text-sm text-slate-700">{p.features.map((f: string) => <li key={f} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />{f}</li>)}</ul>
           {chosen === p.slug ? <div className="flex flex-wrap gap-2">
+            {d.wallet_balance >= p.price && <Button size="sm" loading={act.busy} onClick={() => confirm(`Payer ${mad(p.price)} avec votre crédit ?`) && order(p.slug, 'wallet')}>Payer avec mon crédit ({mad(d.wallet_balance)})</Button>}
             {d.card_payment && <Button size="sm" loading={act.busy} onClick={() => order(p.slug, 'cmi')}>Payer par carte</Button>}
             {d.instructions && <Button size="sm" variant={d.card_payment ? 'secondary' : 'primary'} loading={act.busy} onClick={() => order(p.slug, 'manual')}>Virement ou espèces</Button>}
-            {!d.card_payment && !d.instructions && <p className="text-sm text-slate-600">Le paiement ouvre bientôt.</p>}
+            {!d.card_payment && !d.instructions && d.wallet_balance < p.price && <p className="text-sm text-slate-600">Le paiement ouvre bientôt.</p>}
             <Button size="sm" variant="ghost" onClick={() => setChosen(null)}>Annuler</Button>
           </div> : <Button fullWidth onClick={() => setChosen(p.slug)}>Choisir {p.name}</Button>}
         </Card>))}

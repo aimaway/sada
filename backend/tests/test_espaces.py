@@ -160,3 +160,51 @@ def test_demande_refusee_par_le_preparateur():
     ok(client.post(f"{V}/tuner/requests/{r['id']}/decline", headers=t))
     devis = {"title": "Ligne", "description": "Pose et réglage", "amount": 100000, "days": 2}
     assert client.post(f"{V}/tuner/requests/{r['id']}/quote", headers=t, json=devis).status_code in (404, 409)
+
+
+def test_photo_de_voiture_et_position_d_adresse():
+    a, b = otp_login("0614000050", "customer", "Hind"), otp_login("0614000051", "customer", "Intrus")
+    f = ok(client.post(f"{ME}/files", headers=a, data={"kind": "document"}, files=photo()), 201)["id"]
+    section(a, "vehicles", [{**VOITURE, "photo_id": f}])
+    assert lire(a, "vehicles")[0]["photo_id"] == f
+    assert client.put(f"{ME}/sections/vehicles", headers=b, json={"data": [{**VOITURE, "photo_id": f}]}).status_code == 422
+    adresse = {"id": "a1", "label": "Maison", "address": "12 rue X", "isDefault": True, "lat": 33.57, "lng": -7.59}
+    section(a, "addresses", [adresse])
+    assert lire(a, "addresses")[0]["lng"] == -7.59
+    assert client.put(f"{ME}/sections/addresses", headers=a, json={"data": [{**adresse, "lat": 120}]}).status_code == 422
+
+
+def test_position_cachee_avant_acceptation():
+    m, c = mechanic("0614000052", "Garage Carte"), otp_login("0614000053", "customer", "Carte")
+    M = f"{V}/marketplace"
+    r = ok(client.post(f"{M}/requests", headers=c, json={"category_id": "1", "description": "Batterie à plat ce matin", "location": "Fès (34.03310, -5.00030)"}), 201)["request"]
+    vu = next(x for x in ok(client.get(f"{M}/providers/inbox", headers=m))["requests"] if x["id"] == r["id"])
+    assert vu["address_masked"] == "Fès…" and "34.0" not in str(vu)
+
+
+def test_credit_client_paie_un_pack():
+    c = otp_login("0614000054", "customer", "Crédit")
+    ok(put_setting("PAYMENT_INSTRUCTIONS", "Virement : IBAN de test"))
+    pack = lambda: client.post(f"{V}/packs/orders", headers=c, json={"slug": "ifix-solo", "method": "wallet"})
+    assert pack().status_code == 409
+    demande = lambda kind, amount: client.post(f"{ME}/wallet/requests", headers=c, json={"kind": kind, "amount": amount, "method": "Virement"})
+    assert demande("payout", 5000).status_code == 403
+    e = ok(demande("top_up", 10000), 201)["entry"]
+    assert ok(client.get(f"{ME}/wallet", headers=c))["balance"] == 0 and pack().status_code == 409  # pas encore confirme
+    ok(client.post(f"{V}/admin/workspace/wallet-requests/{e['id']}/confirm", headers=admin_headers()))
+    assert ok(client.get(f"{V}/packs", headers=c))["wallet_balance"] == 10000
+    ok(pack(), 201)
+    p = ok(client.get(f"{V}/packs", headers=c))
+    assert p["active"]["slug"] == "ifix-solo" and p["wallet_balance"] == 5100
+    ok(pack(), 201)
+    assert pack().status_code == 409 and ok(client.get(f"{ME}/wallet", headers=c))["balance"] == 200
+
+
+def test_credit_professionnel_paie_un_pack():
+    m = mechanic("0614000055", "Garage Crédit")
+    pid = ok(client.get(f"{V}/marketplace/provider/me", headers=m))["id"]
+    ok(put_setting("PAYMENT_INSTRUCTIONS", "Virement : IBAN de test"))
+    e = ok(client.post(f"{ME}/wallet/requests", headers=m, json={"kind": "top_up", "amount": 20000, "method": "Virement"}), 201)["entry"]
+    ok(client.post(f"{V}/admin/workspace/wallet-requests/{e['id']}/confirm", headers=admin_headers()))
+    ok(client.post(f"{V}/packs/orders", headers=m, json={"slug": "mechanic-pro", "method": "wallet"}), 201)
+    assert wallet(pid) == 20000 - 14900

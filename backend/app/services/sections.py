@@ -37,6 +37,7 @@ class Vehicle(Model):
     mileage: int = Field(default=0, ge=0, le=5_000_000)
     lastService: Optional[date] = None
     next_service_km: Optional[int] = Field(default=None, ge=0, le=5_000_000)
+    photo_id: Optional[int] = None
 
 
 class Address(Model):
@@ -44,6 +45,8 @@ class Address(Model):
     label: Annotated[T60, Field(min_length=1)]
     address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)]
     isDefault: bool = False
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class Document(Model):
