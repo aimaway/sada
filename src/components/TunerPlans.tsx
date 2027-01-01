@@ -2,12 +2,14 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Gift, Star, Crown, Zap, TrendingUp, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { PlanCard, usePlanCards } from '../live/plans';
 
 export const TunerPlans: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useApp();
 
-  const tunerPlans = [
+  const plans: PlanCard[] = [
     {
       id: 'basic',
       name: 'Basic',
@@ -64,6 +66,7 @@ export const TunerPlans: React.FC = () => {
       popular: true,
     },
   ];
+  const { cards, rate, currentName, subscribe, error } = usePlanCards(plans, ['Commission 10 %', 'Stages et galerie', 'Agenda et devis']);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -88,26 +91,27 @@ export const TunerPlans: React.FC = () => {
               <Star className="w-5 h-5 text-red-600" />
               Plan actuel
             </h3>
-            <span className="text-sm font-bold text-red-600">Basic</span>
+            <span className="text-sm font-bold text-red-600">{currentName ?? 'Basic'}</span>
           </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Commission</span>
-              <span className="font-medium text-slate-800">10%</span>
+              <span className="font-medium text-slate-800">{rate ?? '10%'}</span>
             </div>
-            <div className="flex items-center justify-between text-sm">
+            {IS_DEMO && <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Stages proposés</span>
               <span className="font-medium text-slate-800">1 / 5</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
+            </div>}
+            {IS_DEMO && <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Galerie</span>
               <span className="font-medium text-slate-800">2 / 10 photos</span>
-            </div>
+            </div>}
           </div>
         </div>
 
         {/* Plans List */}
-        {tunerPlans.map((plan) => (
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        {cards.map((plan) => (
           <div
             key={plan.id}
             className={`bg-white rounded-2xl border-2 overflow-hidden ${
@@ -135,7 +139,7 @@ export const TunerPlans: React.FC = () => {
                   <h3 className="text-xl font-bold text-slate-800">{plan.name}</h3>
                   <div className="flex items-baseline gap-1">
                     <span className="text-3xl font-bold text-slate-800">{plan.price}</span>
-                    <span className="text-sm text-slate-500">MAD/mois</span>
+                    <span className="text-sm text-slate-500">{IS_DEMO ? 'MAD/mois' : 'MAD / 30 jours'}</span>
                   </div>
                 </div>
               </div>
@@ -150,7 +154,8 @@ export const TunerPlans: React.FC = () => {
               </div>
 
               <button
-                disabled={plan.current}
+                disabled={plan.current || (!IS_DEMO && plan.price === 0)}
+                onClick={() => subscribe(plan)}
                 className={`w-full py-3 rounded-xl font-bold transition-colors ${
                   plan.current
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -164,7 +169,7 @@ export const TunerPlans: React.FC = () => {
         ))}
 
         {/* Benefits Summary */}
-        <div className="bg-gradient-to-br from-red-50 to-orange-50 rounded-2xl p-4 border border-red-200">
+        {IS_DEMO && <div className="bg-gradient-to-br from-red-50 to-orange-50 rounded-2xl p-4 border border-red-200">
           <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
             <Gift className="w-5 h-5 text-red-600" />
             Avantages des plans tuners
@@ -187,7 +192,7 @@ export const TunerPlans: React.FC = () => {
               <p className="text-sm text-slate-700">Accédez à la communauté tuning exclusive</p>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

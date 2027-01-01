@@ -16,6 +16,7 @@ from app.core.rbac import get_current_user, require_role
 from app.core.uploads import load_audio, save_audio
 from app.database import get_db
 from app.models import ExpertMessage, ExpertThread, Notification, ProviderProfile, User
+from app.services import wallet
 from app.services.alerts import alert
 
 router = APIRouter(prefix="/api/v1/experts", tags=["Experts"], dependencies=[Depends(require_module("ifix"))])
@@ -65,7 +66,7 @@ def close_thread(db: Session, t: ExpertThread) -> None:
     answered = db.query(ExpertMessage).filter(ExpertMessage.thread_id == t.id, ExpertMessage.sender_id == pp.user_id).first()
     if answered and not t.expert_paid and settings.EXPERT_FEE_CENTIMES:
         t.expert_paid = settings.EXPERT_FEE_CENTIMES
-        pp.wallet_balance = (pp.wallet_balance or 0) + t.expert_paid
+        wallet.move(db, pp, t.expert_paid, "credit", f"Conversation experte {t.id}")
         db.add(Notification(user_id=pp.user_id, type="expert_paid", title="Conversation terminée",
                             body=f"{t.expert_paid / 100:.2f} MAD ajoutés à votre solde.", link="/experts"))
 

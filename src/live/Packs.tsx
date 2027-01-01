@@ -21,7 +21,7 @@ function leaveFor({ url, fields }: { url: string; fields: Record<string, string>
 export function PacksScreen() {
   const s = useLoad('/api/v1/packs', 20_000);
   const act = useAction();
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(() => new URLSearchParams(location.search).get('choisir'));
   const d = s.data;
   const native = isNativeApp();
   const order = (slug: string, method: 'manual' | 'cmi') => act.run(async () => {

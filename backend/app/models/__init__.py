@@ -52,6 +52,7 @@ from app.models.partnership import (
 
 from app.models.notification import Notification
 from app.models.platform import ExpertMessage, ExpertThread, PackOrder, PlatformSetting  # noqa: F401
+from app.models.workspace import UserFile, UserSection, WalletEntry  # noqa: F401
 
 
 # Enums

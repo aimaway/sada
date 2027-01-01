@@ -1,11 +1,21 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSpending } from '../live/Client';
 import { mockClientData } from '../data/mockDataGlobal';
 import {
   ArrowLeft, TrendingUp, TrendingDown, Filter, Download, Search,
   Calendar, CreditCard, ArrowRight
 } from 'lucide-react';
+
+function exportCsv(rows: any[]) {
+  const safe = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`; // pas de formule dans le tableur
+  const lines = rows.map((t) => [new Date(t.date).toLocaleDateString('fr-FR'), safe(t.description), (t.amount / 100).toFixed(2).replace('.', ',')].join(';'));
+  const url = URL.createObjectURL(new Blob(['\ufeffDate;Description;Montant (MAD)\n' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'tomobily-depenses.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export const CustomerTransactions: React.FC = () => {
   const toast = useToast();
@@ -13,7 +23,8 @@ export const CustomerTransactions: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'credit' | 'debit'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const allTransactions = [
+  const spending = useSpending();
+  const allTransactions: any[] = !IS_DEMO ? (spending.data ?? []).map((t) => ({ ...t, type: 'debit', status: 'completed' })) : [
     ...mockClientData.wallet.transactions,
     {
       id: 'TXN-003',
@@ -76,8 +87,8 @@ export const CustomerTransactions: React.FC = () => {
           </div>
           <div className="bg-blue-50 rounded-xl p-3 text-center">
             <CreditCard className="w-5 h-5 text-blue-600 mx-auto mb-1" />
-            <p className="text-xs text-slate-600">Solde</p>
-            <p className="text-sm font-bold text-blue-600">{(mockClientData.wallet.balance / 100).toFixed(0)} MAD</p>
+            <p className="text-xs text-slate-600">{IS_DEMO ? 'Solde' : 'Opérations'}</p>
+            <p className="text-sm font-bold text-blue-600">{IS_DEMO ? `${(mockClientData.wallet.balance / 100).toFixed(0)} MAD` : allTransactions.length}</p>
           </div>
         </div>
       </div>
@@ -151,7 +162,8 @@ export const CustomerTransactions: React.FC = () => {
 
         {/* Export Button */}
         <button
-          onClick={() => toast('Export CSV en cours...')}
+          disabled={!IS_DEMO && filteredTransactions.length === 0}
+          onClick={() => (IS_DEMO ? toast('Export CSV en cours...') : exportCsv(filteredTransactions))}
           className="w-full py-3 bg-slate-100 text-slate-700 rounded-xl font-medium hover:bg-slate-200 flex items-center justify-center gap-2"
         >
           <Download className="w-4 h-4" />

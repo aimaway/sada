@@ -1,6 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { portalApi } from '../shared/apiClient';
+import { API_BASE, IS_DEMO } from '../shared/runtime';
+import { useRemote, useSection } from '../shared/section';
+
+const EMPTY = { name: '', bio: '', address: '', city: '', avatar: null as string | null, yearsExperience: 0, languages: [] as string[], serviceRadius: 30, specialties: [] as string[], equipment: [] as string[], certificates: [] as any[] };
+const useMechanicVerified = () => useRemote<boolean>('/api/v1/marketplace/provider/me', true, (p) => p.can_receive_requests).data;
 import { useApp } from '../shared/context';
 import {
   ArrowLeft, User, Phone, Mail, MapPin, Clock, Save, Upload, CheckCircle2
@@ -23,7 +29,29 @@ export const MechanicPersonalInfo: React.FC = () => {
     profileImage: null,
   });
 
-  const handleSave = () => {
+  const stored = useSection('pro_profile', EMPTY, EMPTY);
+  const [avatar, setAvatar] = useState<string | null>(null);
+  const verified = useMechanicVerified();
+  useEffect(() => {
+    if (IS_DEMO || !stored.ready) return;
+    const v = stored.value;
+    setAvatar(v.avatar);
+    setProfile((p) => ({ ...p, fullName: v.name, bio: v.bio, address: v.address, city: v.city, yearsExperience: v.yearsExperience, languages: v.languages }));
+    portalApi('/api/v1/users/me').then(({ user: u }) => setProfile((p) => ({ ...p, email: u.email ?? '' }))).catch(() => undefined);
+  }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changeAvatar = async (file?: File) => {
+    if (!file) return;
+    const data = new FormData(); data.append('files', file);
+    try { setAvatar((await portalApi('/api/v1/pro/images', { method: 'POST', body: data })).images[0]); } catch (e: any) { toast(e.message); }
+  };
+  const addLanguage = () => { const l = prompt('Langue ?')?.trim(); if (l && !profile.languages.includes(l)) setProfile({ ...profile, languages: [...profile.languages, l] }); };
+
+  const handleSave = async () => {
+    if (!IS_DEMO) {
+      const ok = await stored.save({ ...stored.value, name: profile.fullName, bio: profile.bio, address: profile.address, city: profile.city, avatar, yearsExperience: profile.yearsExperience, languages: profile.languages });
+      if (!ok) return;
+      try { await portalApi('/api/v1/users/me', { method: 'PATCH', body: { email: profile.email.trim() || null } }); } catch (e: any) { toast(e.message); return; }
+    }
     toast('Profil mis à jour avec succès !');
     navigate('/mechanic/profile');
   };
@@ -59,19 +87,15 @@ export const MechanicPersonalInfo: React.FC = () => {
           <div className="flex items-center gap-4">
             <div className="relative">
               <div className="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center text-4xl">
-                👨‍🔧
+                {avatar ? <img src={API_BASE + avatar} alt='' className='h-full w-full rounded-full object-cover' /> : '👨‍🔧'}
               </div>
-              <button className="absolute bottom-0 right-0 w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center shadow-lg">
-                <Upload className="w-4 h-4 text-white" />
-              </button>
+              <label className="cursor-pointer absolute bottom-0 right-0 w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center shadow-lg" aria-label="Choisir une photo"><Upload className="w-4 h-4 text-white" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void changeAvatar(e.target.files?.[0])} /></label>
             </div>
             <div className="flex-1">
               <p className="text-sm text-slate-600 mb-2">
                 Une photo professionnelle augmente la confiance des clients
               </p>
-              <button className="text-sm text-blue-600 font-medium hover:text-blue-700">
-                Changer la photo
-              </button>
+              <label className="cursor-pointer text-sm text-blue-600 font-medium hover:text-blue-700">Changer la photo<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void changeAvatar(e.target.files?.[0])} /></label>
             </div>
           </div>
         </div>
@@ -96,6 +120,7 @@ export const MechanicPersonalInfo: React.FC = () => {
                 <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                 <input
                   type="tel"
+                  readOnly={!IS_DEMO}
                   value={profile.phone}
                   onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
                   className="w-full pl-10 p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
@@ -188,13 +213,13 @@ export const MechanicPersonalInfo: React.FC = () => {
               </span>
             ))}
           </div>
-          <button className="mt-3 text-sm text-blue-600 font-medium hover:text-blue-700">
+          <button onClick={addLanguage} className="mt-3 text-sm text-blue-600 font-medium hover:text-blue-700">
             + Ajouter une langue
           </button>
         </div>
 
         {/* Verification Status */}
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+        {verified && <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
           <div className="flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 flex-shrink-0" />
             <div>
@@ -204,7 +229,7 @@ export const MechanicPersonalInfo: React.FC = () => {
               </p>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

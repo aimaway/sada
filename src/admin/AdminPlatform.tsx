@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button, Card } from '../shared/components';
 import { api } from './apiClient';
+import { PrivateViewer, privateImage } from '../live/PrivateImage';
 import { date, Empty, Err, Field, mad, Pill, Tabs, useAction } from '../live/ui';
 
 function useAdmin<T = any>(path: string) {
@@ -15,6 +16,7 @@ const GROUP: Record<string, [string, string]> = {
   sms: ['SMS', 'Codes de connexion et alertes. Sans ce connecteur, personne ne peut se connecter par téléphone.'],
   ai: ['Intelligence artificielle', 'Sans clé, IFIX répond avec ses guides intégrés.'],
   payment: ['Paiement des packs', 'Les consignes suffisent pour vendre : vous confirmez chaque paiement dans « Packs ».'],
+  support: ['Contact du support', "Affichés dans le centre d'aide. Laissez vide pour ne rien afficher."],
   fees: ['Commissions et versements', 'Appliqués aux prochaines interventions et commandes.'],
 };
 
@@ -89,6 +91,38 @@ export function PacksControl() {
           {o.status === 'pending' && <span className="flex gap-2"><Button size="sm" disabled={act.busy} onClick={() => confirm(`Avez-vous bien reçu ${mad(o.amount)} avec la référence ${o.reference} ?`) && decide(o.id, 'confirm')}>Paiement reçu</Button><Button size="sm" variant="ghost" disabled={act.busy} onClick={() => confirm('Annuler cette commande ?') && decide(o.id, 'cancel')}>Annuler</Button></span>}</Card>)) : <Empty>{tab === 'pending' ? 'Aucun paiement à confirmer.' : 'Aucun pack payé.'}</Empty>)}
       {tab === 'plans' && plans.data?.items.map((p: any) => <PlanRow key={p.id + String(p.price) + p.active} p={p} reload={plans.reload} />)}
       {tab === 'experts' && (threads.data?.items.length ? threads.data.items.map((t: any) => <Card key={t.id} className="flex justify-between gap-3 p-4 text-sm"><span>{t.vehicle}{t.expert ? `, ${t.expert}` : ''}{t.rating ? `, ${t.rating}/5` : ''}</span><Pill>{({ open: 'Sans expert', active: 'En cours', closed: 'Terminée', cancelled: 'Annulée' } as any)[t.status]}</Pill></Card>) : <Empty>Aucune conversation.</Empty>)}
+    </div>
+  );
+}
+
+const ROLE: Record<string, string> = { mechanic: 'Mécanicien', seller: 'Vendeur', tuner: 'Préparateur' };
+const PIECE: Record<string, string> = { id_card: "Carte d'identité", workshop: "Photo de l'atelier", certificate: 'Certificat', insurance: 'Assurance', reference: 'Référence' };
+const ACCOUNT: Record<string, string> = { bank: 'Virement', orange_money: 'Orange Money', inwi_money: 'inwi Money', iam: 'Maroc Telecom' };
+
+/** Rechargements, retraits et pièces justificatives à traiter. */
+export function WorkspaceControl() {
+  const money = useAdmin('/api/v1/admin/workspace/wallet-requests');
+  const files = useAdmin('/api/v1/admin/workspace/files');
+  const [view, setView] = useState<string | null>(null);
+  const act = useAction();
+  const decide = (e: any, d: string) => act.run(async () => { await api(`/api/v1/admin/workspace/wallet-requests/${e.id}/${d}`, { method: 'POST' }); await money.reload(); });
+  const check = (id: number, status: string, note: string | null) => act.run(async () => { await api(`/api/v1/admin/workspace/files/${id}`, { method: 'PUT', body: { status, note } }); await files.reload(); });
+  return (
+    <div className="max-w-3xl space-y-6">
+      <h1 className="text-2xl font-bold">Portefeuilles et pièces</h1>
+      <Err error={act.error || money.error || files.error} />
+      <section className="space-y-3"><h2 className="font-semibold">Argent à confirmer</h2>
+        {money.data?.items.map((e: any) => { const out = e.kind === 'payout'; return <Card key={e.id} className="space-y-3 p-4"><div><p className="font-medium">{out ? 'Retrait' : 'Rechargement'} de {mad(Math.abs(e.amount))}, {e.user.name || e.user.phone}</p>
+          <p className="text-sm text-slate-600">{ROLE[e.user.role]}, {e.user.phone}, référence {e.reference}, {date(e.created_at)}</p>
+          {e.pay_to && <p className="text-sm">À verser sur : <strong className="select-all">{[ACCOUNT[e.pay_to.type], e.pay_to.bankName, e.pay_to.accountNumber].filter(Boolean).join(' ')}</strong></p>}</div>
+          <span className="flex gap-2"><Button size="sm" disabled={act.busy} onClick={() => confirm(out ? `Avez-vous bien envoyé ${mad(-e.amount)} ?` : `Avez-vous bien reçu ${mad(e.amount)} avec la référence ${e.reference} ?`) && decide(e, 'confirm')}>{out ? 'Argent envoyé' : 'Argent reçu'}</Button><Button size="sm" variant="ghost" disabled={act.busy} onClick={() => confirm('Refuser cette demande ?') && decide(e, 'refuse')}>Refuser</Button></span></Card>; })}
+        {money.data?.items.length === 0 && <Empty>Aucune demande en attente.</Empty>}</section>
+      <section className="space-y-3"><h2 className="font-semibold">Pièces à vérifier</h2>
+        {files.data?.items.map((f: any) => <Card key={f.id} className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="font-medium">{PIECE[f.kind]}, {f.user.name || f.user.phone}</p><p className="text-sm text-slate-600">{date(f.created_at)}</p></div>
+          <span className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => act.run(async () => setView(await privateImage(f.id)))}>Voir</Button><Button size="sm" disabled={act.busy} onClick={() => check(f.id, 'verified', null)}>Accepter</Button>
+            <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => { const note = prompt('Pourquoi refuser cette pièce ?')?.trim(); if (note) void check(f.id, 'rejected', note.slice(0, 300)); }}>Refuser</Button></span></Card>)}
+        {files.data?.items.length === 0 && <Empty>Aucune pièce à vérifier.</Empty>}</section>
+      {view && <PrivateViewer src={view} close={() => setView(null)} />}
     </div>
   );
 }

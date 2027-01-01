@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     MODULE_PACKS: Optional[bool] = None
     MODULE_IFIX: Optional[bool] = None
 
+    SUPPORT_PHONE: str = ""
+    SUPPORT_EMAIL: str = ""
+
     # Autre fournisseur SMS (POST JSON avec un jeton Bearer)
     SMS_HTTP_URL: str = ""
     SMS_HTTP_TOKEN: str = ""

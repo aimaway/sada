@@ -5,7 +5,7 @@ import { DemoProvider } from './shared/DemoContext';
 import { ToastProvider } from './shared/notify';
 import { DemoToggle } from './components/DemoToggle';
 import { ComingSoon } from './components/ComingSoon';
-import { IS_DEMO, isRouteLive } from './shared/runtime';
+import { IS_DEMO, isRouteLive, LIVE_REDIRECTS } from './shared/runtime';
 
 // ─── Code-splitting helpers (React.lazy + named-export interop) ───
 // Every screen is loaded on demand: the initial bundle only contains the
@@ -76,6 +76,7 @@ const AdminUsers = lazyNamed(() => import('./admin/AdminApp'), 'AdminUsers');
 const AdminSettingsPage = lazyNamed(() => import('./admin/AdminApp'), 'AdminSettingsPage');
 const AdminDisputes = lazyNamed(() => import('./admin/AdminApp'), 'AdminDisputes');
 const AdminPlatformPage = lazyNamed(() => import('./admin/AdminApp'), 'AdminPlatformPage');
+const AdminWorkspacePage = lazyNamed(() => import('./admin/AdminApp'), 'AdminWorkspacePage');
 const AdminPacksPage = lazyNamed(() => import('./admin/AdminApp'), 'AdminPacksPage');
 const LiveScreens: React.LazyExoticComponent<React.ComponentType<{ path: string }>> = lazyNamed(() => import('./live/LiveScreens'), 'LiveScreens');
 const AdminAudit = lazyNamed(() => import('./admin/AdminApp'), 'AdminAudit');
@@ -174,26 +175,16 @@ const FAQPage = lazyNamed(() => import('./pages/ContentPages'), 'FAQPage');
 const TermsPage = lazyNamed(() => import('./pages/ContentPages'), 'TermsPage');
 const PrivacyPage = lazyNamed(() => import('./pages/ContentPages'), 'PrivacyPage');
 
-function ProtectedRoute({ children, role }: { children: React.ReactNode; role: string }) {
+function ProtectedRoute({ children, role }: { children: React.ReactNode; role: string | string[] }) {
   const { user } = useApp();
   if (!user) return <Navigate to="/" replace />;
-  if (user.role !== role) return <Navigate to="/" replace />;
+  if (![role].flat().includes(user.role)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
 // Écrans des modules (src/live), chargés à la demande.
-const LIVE_SCREEN = /^\/(seller|tuner)(\/(login|profile-setup))?$|^\/(store|tuning|partners|packs|ifix|notifications|experts(\/\d+)?)$/;
+const LIVE_SCREEN = /^\/(seller|tuner)\/(login|profile-setup|payouts)$|^\/seller\/(settings|partnerships|wallet)$|^\/(customer|mechanic)\/shop$|^\/customer\/ifix$|^\/mechanic\/profile\/(security|help)$|^\/(tuning|partners|packs|notifications|experts(\/\d+)?)$/;
 
-// Écrans qui ont déjà un équivalent branché sur l'API.
-const LIVE_REDIRECTS: Record<string, string> = {
-  '/customer/ifix': '/ifix', '/customer/shop': '/store', '/mechanic/shop': '/store', '/customer/orders': '/store',
-  '/customer/plans': '/packs', '/mechanic/plans': '/packs', '/seller/plans': '/packs', '/tuner/plans': '/packs', '/customer/notifications': '/notifications',
-  '/seller/portal': '/seller', '/seller/orders': '/seller', '/seller/products': '/seller', '/seller/register': '/seller/login',
-  '/tuner/portal': '/tuner', '/tuner/requests': '/tuner', '/tuner/register': '/tuner/login', '/seller/partnerships': '/partners',
-  '/mechanic/home': '/mechanic/inbox', '/mechanic/dashboard': '/mechanic/inbox',
-  '/mechanic/jobs': '/mechanic/inbox', '/customer/requests': '/customer/offers', '/customer/home': '/customer/offers',
-  '/customer/explain-problem': '/customer/new-request',
-};
 
 function AppRoutes() {
   const { pathname } = useLocation();
@@ -316,11 +307,11 @@ function AppRoutes() {
       <Route path="/customer/profile/vehicles" element={<ProtectedRoute role="customer"><PortalSidebar title="Mon garage" backRoute="/customer/profile">{P(<CustomerVehicles />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/addresses" element={<ProtectedRoute role="customer"><PortalSidebar title="Mes adresses" backRoute="/customer/profile">{P(<CustomerAddresses />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/payment-methods" element={<ProtectedRoute role="customer"><PortalSidebar title="Méthodes de paiement" backRoute="/customer/profile">{P(<CustomerPaymentMethods />)}</PortalSidebar></ProtectedRoute>} />
-      <Route path="/customer/profile/notifications" element={<ProtectedRoute role="customer"><PortalSidebar title="Notifications" backRoute="/customer/profile">{P(<CustomerNotifications />)}</PortalSidebar></ProtectedRoute>} />
+      <Route path="/customer/profile/notifications" element={<ProtectedRoute role={['customer', 'seller']}><PortalSidebar title="Notifications">{P(<CustomerNotifications />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/transactions" element={<ProtectedRoute role="customer"><PortalSidebar title="Transactions" backRoute="/customer/profile">{P(<CustomerTransactions />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/reviews" element={<ProtectedRoute role="customer"><PortalSidebar title="Mes avis" backRoute="/customer/profile">{P(<CustomerReviews />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/favorites" element={<ProtectedRoute role="customer"><PortalSidebar title="Favoris" backRoute="/customer/profile">{P(<CustomerFavorites />)}</PortalSidebar></ProtectedRoute>} />
-      <Route path="/customer/profile/language" element={<ProtectedRoute role="customer"><PortalSidebar title="Langue" backRoute="/customer/profile">{P(<CustomerLanguage />)}</PortalSidebar></ProtectedRoute>} />
+      <Route path="/customer/profile/language" element={<ProtectedRoute role={['customer', 'seller']}><PortalSidebar title="Langue">{P(<CustomerLanguage />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/security" element={<ProtectedRoute role="customer"><PortalSidebar title="Sécurité" backRoute="/customer/profile">{P(<CustomerSecurity />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/help" element={<ProtectedRoute role="customer"><PortalSidebar title="Aide & contact" backRoute="/customer/profile">{P(<CustomerHelp />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/customer/profile/contact" element={<ProtectedRoute role="customer"><PortalSidebar title="Contact" backRoute="/customer/profile">{P(<CustomerContact />)}</PortalSidebar></ProtectedRoute>} />
@@ -341,6 +332,7 @@ function AppRoutes() {
       <Route path="/admin/settings" element={<ProtectedRoute role="admin"><PortalSidebar title="Paramètres plateforme" autoShell={false}>{P(<AdminSettingsPage />)}</PortalSidebar></ProtectedRoute>} />
       <Route path="/admin/disputes" element={<ProtectedRoute role="admin"><PortalSidebar title="Litiges" autoShell={false}>{P(<AdminDisputes />)}</PortalSidebar></ProtectedRoute>} />
       {!IS_DEMO && <Route path="/admin/platform" element={<ProtectedRoute role="admin"><PortalSidebar title="Modules et connecteurs" autoShell={false}>{P(<AdminPlatformPage />)}</PortalSidebar></ProtectedRoute>} />}
+      {!IS_DEMO && <Route path="/admin/workspace" element={<ProtectedRoute role="admin"><PortalSidebar title="Portefeuilles et pièces" autoShell={false}>{P(<AdminWorkspacePage />)}</PortalSidebar></ProtectedRoute>} />}
       {!IS_DEMO && <Route path="/admin/packs" element={<ProtectedRoute role="admin"><PortalSidebar title="Packs" autoShell={false}>{P(<AdminPacksPage />)}</PortalSidebar></ProtectedRoute>} />}
       <Route path="/admin/audit" element={<ProtectedRoute role="admin"><PortalSidebar title="Journal d'audit" autoShell={false}>{P(<AdminAudit />)}</PortalSidebar></ProtectedRoute>} />
 
@@ -544,7 +536,7 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route path="/discover" element={<ProtectedRoute role="customer">{P(<ProviderDirectory />)}</ProtectedRoute>} />
+      <Route path="/discover" element={<ProtectedRoute role="customer">{IS_DEMO ? P(<ProviderDirectory />) : <PortalSidebar title="Découvrir">{P(<ProviderDirectory />)}</PortalSidebar>}</ProtectedRoute>} />
 
       {/* Catch all — NotFound contextuel : un utilisateur authentifié n'est JAMAIS
           renvoyé vers la landing publique (ancien bug de redirection accueil). */}

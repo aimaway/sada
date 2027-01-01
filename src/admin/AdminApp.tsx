@@ -1,4 +1,4 @@
-import { PacksControl, PlatformControl } from './AdminPlatform';
+import { PacksControl, PlatformControl, WorkspaceControl } from './AdminPlatform';
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
@@ -441,3 +441,4 @@ export function AdminSettingsPage() {
 
 export const AdminPlatformPage = () => <AdminLayout activeTab="settings"><PlatformControl /></AdminLayout>;
 export const AdminPacksPage = () => <AdminLayout activeTab="settings"><PacksControl /></AdminLayout>;
+export const AdminWorkspacePage = () => <AdminLayout activeTab="settings"><WorkspaceControl /></AdminLayout>;

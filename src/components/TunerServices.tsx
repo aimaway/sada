@@ -2,10 +2,24 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Edit, Trash2, CheckCircle2 } from 'lucide-react';
 import { mockTunerData } from '../data/mockDataGlobal';
+import { portalApi } from '../shared/apiClient';
+import { useToast } from '../shared/notify';
+import { firstPrice } from '../shared/portalStore';
+import { IS_DEMO } from '../shared/runtime';
+import { useRemote } from '../shared/section';
+
+type Stage = { id?: number; level: number; name: string; description: string; features: string[]; priceRange: string; popular: boolean; available?: boolean };
+
+/** Un stage est une prestation de l'API. Les prestations simples gardent leur place dans la liste. */
+const toStage = (s: any): Stage => ({ id: s.id, level: s.stage?.level ?? 1, name: s.name, description: s.description ?? '', features: s.stage?.features ?? [], priceRange: s.stage?.price_range ?? (s.price_from ? `Dès ${s.price_from / 100} MAD` : 'Sur devis'), popular: !!s.stage?.popular, available: s.available });
 
 export const TunerServices: React.FC = () => {
   const navigate = useNavigate();
-  const [stages, setStages] = useState(mockTunerData.stages);
+  const toast = useToast();
+  const [demoStages, setStages] = useState<Stage[]>(mockTunerData.stages);
+  const live = useRemote<Stage[]>('/api/v1/tuner/services', [], (r) => r.items.map(toStage).sort((a: Stage, b: Stage) => a.level - b.level));
+  const stages = IS_DEMO ? demoStages : live.data ?? [];
+  const send = async (fn: () => Promise<unknown>) => { try { await fn(); await live.reload(); return true; } catch (e: any) { toast(e.message); return false; } };
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingStage, setEditingStage] = useState<any>(null);
 
@@ -43,7 +57,15 @@ export const TunerServices: React.FC = () => {
     setNewStage({ ...newStage, features: newStage.features.filter(f => f !== feature) });
   };
 
-  const handleSaveStage = () => {
+  const handleSaveStage = async () => {
+    if (!IS_DEMO) {
+      const body = { name: newStage.name, description: newStage.description, category: 'performance', price_from: firstPrice(newStage.priceRange), hours: null, available: editingStage?.available ?? true,
+        stage: { level: parseInt(newStage.level), features: newStage.features, price_range: newStage.priceRange, popular: newStage.popular } };
+      const ok = await send(() => portalApi(`/api/v1/tuner/services${editingStage ? `/${editingStage.id}` : ''}`, { method: editingStage ? 'PUT' : 'POST', body }));
+      if (!ok) return;
+      setShowAddModal(false); setEditingStage(null);
+      return;
+    }
     if (editingStage) {
       setStages(stages.map(s => s.level === editingStage.level ? { ...newStage, level: parseInt(newStage.level) } : s));
     } else {
@@ -67,8 +89,9 @@ export const TunerServices: React.FC = () => {
     setShowAddModal(true);
   };
 
-  const handleDeleteStage = (level: number) => {
+  const handleDeleteStage = (level: number, id?: number) => {
     if (confirm('Êtes-vous sûr de vouloir supprimer ce stage ?')) {
+      if (!IS_DEMO) { void send(() => portalApi(`/api/v1/tuner/services/${id}`, { method: 'DELETE' })); return; }
       setStages(stages.filter(s => s.level !== level));
     }
   };
@@ -103,7 +126,7 @@ export const TunerServices: React.FC = () => {
         {/* Stages List */}
         <div className="space-y-3">
           {stages.map((stage) => (
-            <div key={stage.level} className={`bg-white p-4 rounded-2xl border-2 ${stage.popular ? 'border-red-500' : 'border-slate-200'}`}>
+            <div key={stage.id ?? stage.level} className={`bg-white p-4 rounded-2xl border-2 ${stage.popular ? 'border-red-500' : 'border-slate-200'}`}>
               {stage.popular && (
                 <div className="bg-red-500 text-white px-3 py-1 rounded-full text-xs font-medium inline-block mb-2">
                   ⭐ Populaire
@@ -134,7 +157,7 @@ export const TunerServices: React.FC = () => {
                         <Edit className="w-4 h-4 text-slate-600" />
                       </button>
                       <button
-                        onClick={() => handleDeleteStage(stage.level)}
+                        onClick={() => handleDeleteStage(stage.level, stage.id)}
                         className="p-2 bg-red-50 rounded-lg hover:bg-red-100"
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />
@@ -147,7 +170,8 @@ export const TunerServices: React.FC = () => {
           ))}
         </div>
 
-        {stages.length === 0 && (
+        {live.error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{live.error}</p>}
+          {stages.length === 0 && (IS_DEMO || live.data) && (
           <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center">
             <p className="text-slate-500 mb-4">Aucun stage configuré</p>
             <button

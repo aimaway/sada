@@ -10,7 +10,11 @@ import { ExpertsScreen, ExpertThreadScreen } from './Experts';
 import { IfixScreen } from './Ifix';
 import { PacksScreen } from './Packs';
 import { PartnersScreen } from './Partners';
-import { ProSetup, SellerHome, TunerHome } from './Pro';
+import { MechanicPayouts } from '../components/MechanicPayouts';
+import { CustomerHelp } from '../components/CustomerHelp';
+import { ProSetup } from './Pro';
+import { ProWallet } from './ProWallet';
+import { LiveSecurity } from './Security';
 import { TuningScreen } from './Tuning';
 import { date, Empty, Page, State, useLoad } from './ui';
 
@@ -28,15 +32,20 @@ function Notifications() {
 
 const ALL = ['customer', 'mechanic', 'seller', 'tuner'];
 const SCREENS: [RegExp, string, string[], () => React.ReactElement, string?][] = [
-  [/^\/seller$/, 'Ma boutique', ['seller'], SellerHome],
   [/^\/seller\/profile-setup$/, 'Profil vendeur', ['seller'], ProSetup],
-  [/^\/tuner$/, 'Mon atelier', ['tuner'], TunerHome],
+  [/^\/seller\/settings$/, 'Réglages boutique', ['seller'], ProSetup],
+  [/^\/seller\/partnerships$/, 'Partenariats', ['seller'], PartnersScreen],
+  [/^\/seller\/wallet$/, 'Portefeuille', ['seller'], ProWallet],
+  [/^\/(seller|tuner)\/payouts$/, 'Retraits', ['seller', 'tuner'], () => <MechanicPayouts />],
   [/^\/tuner\/profile-setup$/, 'Profil préparateur', ['tuner'], ProSetup],
-  [/^\/store$/, 'Boutique de pièces', ['customer', 'mechanic'], () => <MechanicStoreScreen />],
+  [/^\/customer\/shop$/, 'Boutique Auto', ['customer'], () => <MechanicStoreScreen />],
+  [/^\/mechanic\/shop$/, 'Boutique pièces', ['mechanic'], () => <MechanicStoreScreen />],
+  [/^\/mechanic\/profile\/security$/, 'Sécurité du compte', ['mechanic'], LiveSecurity, '/mechanic/profile'],
+  [/^\/mechanic\/profile\/help$/, "Centre d'aide", ['mechanic'], () => <CustomerHelp />, '/mechanic/profile'],
   [/^\/tuning$/, 'Préparation auto', ['customer'], TuningScreen],
   [/^\/partners$/, 'Partenariats', ['mechanic', 'seller', 'tuner'], PartnersScreen],
   [/^\/packs$/, 'Packs', ALL, PacksScreen],
-  [/^\/ifix$/, 'IFIX AI', ['customer'], IfixScreen],
+  [/^\/customer\/ifix$/, 'IFIX AI', ['customer'], IfixScreen],
   [/^\/experts$/, 'Experts', ['customer', 'mechanic'], ExpertsScreen],
   [/^\/experts\/\d+$/, 'Conversation', ['customer', 'mechanic'], ExpertThreadScreen, '/experts'],
   [/^\/notifications$/, 'Notifications', ALL, Notifications],

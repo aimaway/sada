@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
 import { mockClientData } from '../data/mockDataGlobal';
 import {
   ArrowLeft, Plus, Edit2, Trash2, MapPin, Home, Briefcase, Star,
@@ -11,15 +13,13 @@ interface Address {
   id: string;
   label: string;
   address: string;
-  lat: number;
-  lng: number;
   isDefault: boolean;
 }
 
 export const CustomerAddresses: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
-  const [addresses, setAddresses] = useState<Address[]>(mockClientData.addresses);
+  const { value: addresses, set: setAddresses } = useSection<Address[]>('addresses', mockClientData.addresses, [], true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
   const [formData, setFormData] = useState({
@@ -33,11 +33,9 @@ export const CustomerAddresses: React.FC = () => {
       id: `ADDR-${Date.now()}`,
       label: formData.label,
       address: formData.address,
-      lat: 33.5731 + (Math.random() - 0.5) * 0.1,
-      lng: -7.5898 + (Math.random() - 0.5) * 0.1,
       isDefault: formData.isDefault || addresses.length === 0,
     };
-    setAddresses([...addresses, newAddress]);
+    setAddresses([...addresses.map((a) => (newAddress.isDefault ? { ...a, isDefault: false } : a)), newAddress]);
     setShowAddModal(false);
     setFormData({ label: '', address: '', isDefault: false });
   };
@@ -49,7 +47,7 @@ export const CustomerAddresses: React.FC = () => {
       label: formData.label,
       address: formData.address,
       isDefault: formData.isDefault,
-    } : a));
+    } : formData.isDefault ? { ...a, isDefault: false } : a));
     setEditingAddress(null);
     setFormData({ label: '', address: '', isDefault: false });
   };
@@ -166,7 +164,7 @@ export const CustomerAddresses: React.FC = () => {
         )}
 
         {/* Map Preview */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200">
+        {IS_DEMO && <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
             <Navigation className="w-5 h-5 text-emerald-600" />
             Carte de vos adresses
@@ -178,7 +176,7 @@ export const CustomerAddresses: React.FC = () => {
               <p className="text-xs text-slate-500 mt-1">(Intégration Google Maps à venir)</p>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Add/Edit Modal */}
@@ -225,7 +223,7 @@ export const CustomerAddresses: React.FC = () => {
                   />
                 </div>
 
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
+                {IS_DEMO && <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -249,7 +247,7 @@ export const CustomerAddresses: React.FC = () => {
                     <Navigation className="w-4 h-4" />
                     Utiliser ma position actuelle
                   </button>
-                </div>
+                </div>}
 
                 <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
                   <div>

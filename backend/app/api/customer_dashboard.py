@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.core.rbac import get_current_user
+from app.services import sections
 from app.models import User, CustomerProfile, ServiceRequest, Job, Offer
 from app.models.seller import Order, OrderStatus
 
@@ -70,8 +71,8 @@ def customer_dashboard(db: Session = Depends(get_db), user: User = Depends(get_c
         "profile": {
             "display_name": user.display_name or user.full_name,
             "city": user.city,
-            "vehicles": (cp.vehicles if cp else []) or [],
-            "loyalty_points": (cp.loyalty_points if cp else 0) or 0,
+            "vehicles": sections.read(db, user.id, "vehicles") or (cp.vehicles if cp else []) or [],
+            "loyalty_points": total_spent // 1000,  # 1 point pour 10 MAD
         },
         "recent_requests": recent_requests,
         "recent_orders": recent_orders,

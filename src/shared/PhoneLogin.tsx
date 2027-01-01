@@ -9,9 +9,9 @@ import { Turnstile, TURNSTILE_ON } from './Turnstile';
 const TITLE = { customer: 'Connexion', mechanic: 'Espace mécanicien', seller: 'Espace vendeur', tuner: 'Espace préparateur' };
 // Où vérifier le profil du professionnel, et son écran d'accueil.
 const PRO = {
-  mechanic: ['/api/v1/marketplace/provider/me', '/mechanic/inbox'],
-  seller: ['/api/v1/pro/me', '/seller'],
-  tuner: ['/api/v1/pro/me', '/tuner'],
+  mechanic: ['/api/v1/marketplace/provider/me', '/mechanic/home'],
+  seller: ['/api/v1/pro/me', '/seller/portal'],
+  tuner: ['/api/v1/pro/me', '/tuner/portal'],
 } as const;
 
 /** Connexion par SMS, branchée sur /api/v1/auth/otp. */

@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { settingsHome } from '../shared/runtime';
+import { portalApi } from '../shared/apiClient';
+import { IS_DEMO } from '../shared/runtime';
 import { useApp } from '../shared/context';
 import {
   ArrowLeft, Globe, CheckCircle2, Save
@@ -9,6 +12,7 @@ import {
 export const CustomerLanguage: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
+  const { user } = useApp();
   const { language, setLanguage } = useApp();
   const [selectedLanguage, setSelectedLanguage] = useState(language);
 
@@ -36,10 +40,13 @@ export const CustomerLanguage: React.FC = () => {
     },
   ];
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!IS_DEMO) {
+      try { await portalApi('/api/v1/users/me', { method: 'PATCH', body: { language: selectedLanguage } }); } catch (e: any) { toast(e.message); return; }
+    }
     setLanguage(selectedLanguage);
     toast('Langue mise à jour !');
-    navigate('/customer/profile');
+    navigate(settingsHome(user?.role));
   };
 
   return (
@@ -48,7 +55,7 @@ export const CustomerLanguage: React.FC = () => {
       <div className="bg-white px-4 py-4 border-b border-slate-200 sticky top-0 z-10">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <button onClick={() => navigate('/customer/profile')} className="p-1">
+            <button onClick={() => navigate(settingsHome(user?.role))} className="p-1">
               <ArrowLeft className="w-6 h-6" />
             </button>
             <div>
@@ -69,7 +76,7 @@ export const CustomerLanguage: React.FC = () => {
       <div className="px-4 py-6 space-y-4">
         {/* Languages List */}
         <div className="space-y-3">
-          {languages.map((lang) => (
+          {languages.filter((l) => IS_DEMO || l.id !== 'en').map((lang) => (
             <button
               key={lang.id}
               onClick={() => setSelectedLanguage(lang.id as any)}
@@ -103,7 +110,7 @@ export const CustomerLanguage: React.FC = () => {
             <div>
               <p className="text-sm font-semibold text-blue-800">À propos des langues</p>
               <p className="text-xs text-blue-700 mt-1">
-                La langue sélectionnée sera utilisée pour toute l'interface de l'application. 
+                {IS_DEMO ? "La langue sélectionnée sera utilisée pour toute l'interface de l'application." : "Une partie de l'application est traduite en arabe. Le reste s'affiche en français."} 
                 Vous pouvez la modifier à tout moment dans les paramètres.
               </p>
             </div>

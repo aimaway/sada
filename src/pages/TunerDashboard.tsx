@@ -15,15 +15,18 @@ import {
 import { StatCard } from '../components/ui/StatCard';
 import { RevenueChart } from '../components/ui/RevenueChart';
 import { useApp } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { useRemote } from '../shared/section';
+import { ProStatus } from '../live/Pro';
 import {
   formatMoney,
-  loadState,
   seedTunerAppointments,
   seedTunerProjects,
   seedTunerRequests,
   Appointment,
   TunerProject,
   TunerRequest,
+  usePortal,
 } from '../shared/portalStore';
 
 type DashboardData = {
@@ -56,16 +59,15 @@ type DashboardData = {
 export function TunerDashboard() {
   const navigate = useNavigate();
   const { user } = useApp();
-  const [loading, setLoading] = useState(true);
+  const { rows: requests, loading: l1, error } = usePortal<TunerRequest>('tuner.requests', seedTunerRequests);
+  const { rows: projects, loading: l2 } = usePortal<TunerProject>('tuner.projects', seedTunerProjects);
+  const { rows: appointments, loading: l3 } = usePortal<Appointment>('tuner.appointments', seedTunerAppointments);
+  const { data: me } = useRemote<any>('/api/v1/pro/me', { rating: 4.8 }, (r) => r);
+  const loading = l1 || l2 || l3;
   const [data, setData] = useState<DashboardData | null>(null);
 
   useEffect(() => {
-    // Data comes from the local portal store (persisted in localStorage).
-    // When the backend endpoints are ready, replace this with an API fetch.
-    const requests = loadState<TunerRequest[]>('tuner.requests', seedTunerRequests);
-    const projects = loadState<TunerProject[]>('tuner.projects', seedTunerProjects);
-    const appointments = loadState<Appointment[]>('tuner.appointments', seedTunerAppointments);
-
+    if (loading || error) return;
     const active = projects.filter((p) => p.status !== 'completed');
     const current = active[0] ?? null;
 
@@ -77,11 +79,11 @@ export function TunerDashboard() {
         (a) => a.status === 'scheduled' || a.status === 'confirmed'
       ).length,
       revenue: projects.reduce((sum, p) => sum + p.budget, 0),
-      customerSatisfaction: 4.8,
-      revenueData: [...projects]
+      customerSatisfaction: me?.rating ?? 0,
+      revenueData: projects.filter((p) => IS_DEMO || p.status === 'completed')
         .sort((a, b) => a.nextAppointment.localeCompare(b.nextAppointment))
         .map((p) => ({
-          date: new Date(p.nextAppointment).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }),
+          date: p.nextAppointment ? new Date(p.nextAppointment).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : p.vehicle,
           revenue: p.budget,
         })),
       currentProject: current
@@ -109,8 +111,7 @@ export function TunerDashboard() {
     };
 
     setData(dashboardData);
-    setLoading(false);
-  }, []);
+  }, [requests, projects, appointments, me, loading, error]);
 
   if (loading) {
     return (
@@ -123,12 +124,14 @@ export function TunerDashboard() {
     );
   }
 
+  if (!data && !error) return null;
+
   if (!data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="text-center">
           <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
-          <p className="mt-4 text-sm text-slate-600">Erreur lors du chargement des données</p>
+          <p className="mt-4 text-sm text-slate-600">{error || 'Erreur lors du chargement des données'}</p>
         </div>
       </div>
     );
@@ -145,6 +148,7 @@ export function TunerDashboard() {
             Gérez vos projets de tuning, vos rendez-vous et votre activité.
           </p>
         </header>
+        {!IS_DEMO && <ProStatus />}
 
         {/* Statistics Cards */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -185,7 +189,7 @@ export function TunerDashboard() {
           />
           <StatCard
             title="Satisfaction"
-            value={`${data.customerSatisfaction}/5`}
+            value={data.customerSatisfaction ? `${data.customerSatisfaction}/5` : '—'}
             subtitle="Note moyenne"
             icon={<Star className="h-5 w-5" />}
             color="blue"
@@ -263,7 +267,7 @@ export function TunerDashboard() {
                     <div>
                       <p className="text-xs text-slate-500">Prochain RDV</p>
                       <p className="text-sm font-medium text-slate-900">
-                        {new Date(data.currentProject.nextAppointment).toLocaleDateString('fr-FR')}
+                        {data.currentProject.nextAppointment ? new Date(data.currentProject.nextAppointment).toLocaleDateString('fr-FR') : 'À fixer'}
                       </p>
                     </div>
                     <div>

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE, IS_DEMO, isRouteLive } from '../shared/runtime';
+import { useRemote, useSection } from '../shared/section';
 import { ArrowLeft, Star, MapPin, Clock, Award, Shield, Share2, Camera, Video, MessageCircle, Phone, Heart, Flag, ChevronRight, Search } from 'lucide-react';
 
 // Mock data for demo - In production, this would come from the backend
@@ -145,7 +147,7 @@ const mockProviders = {
 
 export const ProviderDirectory: React.FC = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'mechanics' | 'tuners' | 'sellers'>('mechanics');
+  const [activeTab, setActiveTab] = useState<'mechanics' | 'tuners' | 'sellers'>(() => { const t = new URLSearchParams(location.search).get('tab'); return t === 'tuners' || t === 'sellers' ? t : 'mechanics'; });
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [filters, setFilters] = useState({
@@ -154,7 +156,18 @@ export const ProviderDirectory: React.FC = () => {
     minRating: 0,
   });
 
-  const providers = mockProviders[activeTab];
+  const kind = { mechanics: 'mechanic', tuners: 'tuner', sellers: 'seller' }[activeTab];
+  const remote = useRemote<any[]>(`/api/v1/providers?type=${kind}&limit=50`, [], (r) => r.map((p: any) => ({ ...p, reviewCount: p.review_count, jobsCompleted: p.jobs_completed, isOnline: p.is_online,
+    avatar: p.avatar ? <img src={API_BASE + p.avatar} alt="" className="h-12 w-12 rounded-xl object-cover" /> : { mechanic: '👨‍🔧', tuner: '🏎️', seller: '🏪' }[p.type as string] })));
+  const providers: any[] = IS_DEMO ? mockProviders[activeTab] : remote.data ?? [];
+  const favorites = useSection<any[]>('favorites', [], [], true);
+  const isFavorite = (p: any) => favorites.value.some((f) => f.id === String(p.id));
+  const toggleFavorite = (p: any) => favorites.set(isFavorite(p) ? favorites.value.filter((f) => f.id !== String(p.id)) : [...favorites.value, { id: String(p.id), type: p.type, name: p.name, city: p.city ?? '' }]);
+  const open = (provider: any) => {
+    if (IS_DEMO) { navigate(`/${provider.type === 'mechanic' ? 'm' : provider.type === 'tuner' ? 't' : 's'}/${provider.slug}`); return; }
+    const to = { mechanic: '/customer/new-request', tuner: '/tuning', seller: '/customer/shop' }[provider.type as string]!;
+    if (isRouteLive(to)) navigate(to);
+  };
 
   const filteredProviders = providers.filter((provider) => {
     if (searchQuery && !provider.name.toLowerCase().includes(searchQuery.toLowerCase())) {
@@ -166,7 +179,7 @@ export const ProviderDirectory: React.FC = () => {
     if (filters.onlineOnly && !provider.isOnline) {
       return false;
     }
-    if (provider.rating < filters.minRating) {
+    if ((provider.rating ?? 0) < filters.minRating) {
       return false;
     }
     return true;
@@ -211,7 +224,7 @@ export const ProviderDirectory: React.FC = () => {
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {tab.label} ({tab.count})
+              {tab.label}{IS_DEMO && ` (${tab.count})`}
             </button>
           ))}
         </div>
@@ -234,12 +247,12 @@ export const ProviderDirectory: React.FC = () => {
           >
             🟢 En ligne
           </button>
-          <button
+          {IS_DEMO && <button
             onClick={() => setViewMode(viewMode === 'list' ? 'map' : 'list')}
             className="px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap bg-slate-100 text-slate-600"
           >
             {viewMode === 'list' ? '🗺️ Carte' : '📋 Liste'}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -247,8 +260,10 @@ export const ProviderDirectory: React.FC = () => {
       <div className="px-4 py-4">
         {viewMode === 'list' ? (
           <div className="space-y-3">
+            {!IS_DEMO && remote.error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{remote.error}</p>}
+            {!IS_DEMO && remote.data && filteredProviders.length === 0 && <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Aucun professionnel pour le moment.</p>}
             {filteredProviders.map((provider) => (
-              <ProviderCard key={provider.id} provider={provider} onClick={() => navigate(`/${provider.type === 'mechanic' ? 'm' : provider.type === 'tuner' ? 't' : 's'}/${provider.slug}`)} />
+              <ProviderCard key={provider.id} provider={provider} favorite={!IS_DEMO && favorites.ready ? { on: isFavorite(provider), toggle: () => toggleFavorite(provider) } : undefined} onClick={() => open(provider)} />
             ))}
           </div>
         ) : (
@@ -261,7 +276,7 @@ export const ProviderDirectory: React.FC = () => {
   );
 };
 
-const ProviderCard: React.FC<{ provider: any; onClick: () => void }> = ({ provider, onClick }) => {
+const ProviderCard: React.FC<{ provider: any; onClick: () => void; favorite?: { on: boolean; toggle: () => void } }> = ({ provider, onClick, favorite }) => {
   return (
     <div onClick={onClick} className="bg-white rounded-2xl p-4 border border-slate-200 hover:shadow-lg transition-shadow cursor-pointer">
       <div className="flex items-start gap-3">
@@ -274,7 +289,7 @@ const ProviderCard: React.FC<{ provider: any; onClick: () => void }> = ({ provid
           </div>
           <div className="flex items-center gap-2 text-sm text-slate-600 mb-2">
             <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-            <span>{provider.rating} ({provider.reviewCount} avis)</span>
+            <span>{provider.reviewCount ? `${provider.rating} (${provider.reviewCount} avis)` : 'Nouveau'}</span>
             <span>•</span>
             <span>{provider.jobsCompleted} jobs</span>
           </div>
@@ -284,9 +299,10 @@ const ProviderCard: React.FC<{ provider: any; onClick: () => void }> = ({ provid
             <span>{provider.city}</span>
             <span>•</span>
             <Clock className="w-3 h-3" />
-            <span>{provider.responseTime} min</span>
+            <span>{IS_DEMO ? `${provider.responseTime} min` : provider.isOnline ? 'Disponible' : 'Indisponible'}</span>
           </div>
         </div>
+        {favorite && <button aria-label={favorite.on ? `Retirer ${provider.name} des favoris` : `Ajouter ${provider.name} aux favoris`} aria-pressed={favorite.on} onClick={(e) => { e.stopPropagation(); favorite.toggle(); }} className="p-1"><Heart className={`w-5 h-5 ${favorite.on ? 'fill-red-500 text-red-500' : 'text-slate-400'}`} /></button>}
         <ChevronRight className="w-5 h-5 text-slate-400" />
       </div>
     </div>

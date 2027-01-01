@@ -50,7 +50,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:ci@localhost:5432/tomobily
         run: |
           alembic upgrade head
-          pytest tests/test_parcours.py tests/test_securite.py tests/test_modules.py
+          pytest tests/test_parcours.py tests/test_securite.py tests/test_modules.py tests/test_espaces.py
 
   securite:
     runs-on: ubuntu-latest

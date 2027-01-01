@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { LivePortal } from '../live/Mechanic';
 import { ArrowLeft, Bell, Power, PowerOff, Filter, Clock, MapPin, DollarSign, MessageCircle, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 
 // Mock data for demo - In production, this would come from WebSocket/SSE
@@ -52,7 +54,9 @@ const mockLiveRequests = [
   },
 ];
 
-export const ProviderPortal: React.FC = () => {
+export const ProviderPortal: React.FC = () => (IS_DEMO ? <DemoProviderPortal /> : <LivePortal />);
+
+const DemoProviderPortal: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const [isOnline, setIsOnline] = useState(true);

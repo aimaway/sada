@@ -49,6 +49,8 @@ CONNECTORS = {
     "JOB_COMMISSION_PERCENT": ("fees", "Commission réparations (%)", "percent", False),
     "COMMISSION_RATE_PERCENT": ("fees", "Commission boutique (%)", "percent", False),
     "TUNING_COMMISSION_PERCENT": ("fees", "Commission préparation (%)", "percent", False),
+    "SUPPORT_PHONE": ("support", "Téléphone affiché aux clients", "str", False),
+    "SUPPORT_EMAIL": ("support", "Email affiché aux clients", "str", False),
     "EXPERT_FEE_CENTIMES": ("fees", "Versé au mécanicien par conversation experte (centimes)", "int", False),
 }
 KEYS = {f"MODULE_{m.upper()}": "bool" for m in MODULES} | {k: v[2] for k, v in CONNECTORS.items()}

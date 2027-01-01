@@ -89,3 +89,36 @@ def load_audio(name: str) -> tuple[bytes, str]:
     if not AUDIO_NAME.fullmatch(name) or not path.is_file():
         raise HTTPException(status_code=404, detail="Note vocale introuvable")
     return decrypt_bytes(path.read_bytes()), AUDIO_TYPES[name.rsplit(".", 1)[1]]
+
+
+# ---- Pieces d'identite et documents : chiffres, jamais servis par une adresse publique ----
+
+def _private(name: str) -> Path:
+    if not NAME.fullmatch(name):
+        raise HTTPException(status_code=404, detail="Fichier introuvable")
+    return Path(settings.UPLOAD_DIR) / "private" / name
+
+
+def save_private_image(file: UploadFile) -> str:
+    from app.core.encryption import encrypt_bytes
+    name = save_images([file])[0]  # controle et reencodage communs
+    public = Path(settings.UPLOAD_DIR) / name
+    target = _private(name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.write_bytes(encrypt_bytes(public.read_bytes()))
+    finally:
+        public.unlink(missing_ok=True)
+    return name
+
+
+def load_private_image(name: str) -> bytes:
+    from app.core.encryption import decrypt_bytes
+    path = _private(name)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Fichier introuvable")
+    return decrypt_bytes(path.read_bytes())
+
+
+def delete_private_image(name: str) -> None:
+    _private(name).unlink(missing_ok=True)

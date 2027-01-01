@@ -1,23 +1,18 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
+import { AREA } from '../live/mechanicData';
 import { ArrowLeft, MapPin, Clock, Calendar, Save, CheckCircle2 } from 'lucide-react';
 
 export const MechanicServiceArea: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   
-  const [serviceArea, setServiceArea] = useState({
-    radius: 25,
-    workingDays: ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],
-    startTime: '08:00',
-    endTime: '20:00',
-    breakStart: '12:00',
-    breakEnd: '13:00',
-    isAvailableNow: true,
-    acceptsUrgentJobs: true,
-    acceptsScheduledJobs: true,
-  });
+  const stored = useSection('area', AREA, AREA);
+  const serviceArea = stored.value;
+  const setServiceArea = stored.set;
 
   const daysOfWeek = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
@@ -50,7 +45,8 @@ export const MechanicServiceArea: React.FC = () => {
             </div>
           </div>
           <button
-            onClick={() => {
+            onClick={async () => {
+              if (!(await stored.save())) return;
               toast('Zone de service mise à jour !');
               navigate('/mechanic/profile');
             }}
@@ -84,7 +80,7 @@ export const MechanicServiceArea: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Les clients dans un rayon de {serviceArea.radius} km autour de votre position verront vos offres.
+              {IS_DEMO ? `Les clients dans un rayon de ${serviceArea.radius} km autour de votre position verront vos offres.` : `Affiché sur votre fiche : ${serviceArea.radius} km autour de votre ville.`}
             </p>
           </div>
         </div>
@@ -97,7 +93,7 @@ export const MechanicServiceArea: React.FC = () => {
               <MapPin className="w-12 h-12 text-blue-600 mx-auto mb-2" />
               <p className="text-sm font-medium text-slate-700">Zone de service</p>
               <p className="text-xs text-slate-500 mt-1">Rayon de {serviceArea.radius} km</p>
-              <p className="text-xs text-slate-400 mt-2">(Carte interactive à venir)</p>
+              <p className="text-xs text-slate-400 mt-2">{IS_DEMO ? '(Carte interactive à venir)' : ''}</p>
             </div>
           </div>
         </div>

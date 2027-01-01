@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Filter } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Plus, Search } from 'lucide-react';
+import { portalApi } from '../../shared/apiClient';
+import { API_BASE, IS_DEMO } from '../../shared/runtime';
+import { SellerProduct, usePortal } from '../../shared/portalStore';
 
-const mockProducts = [
+const mockProducts: SellerProduct[] = [
   { id: 1, name: 'Batterie Bosch S4 60Ah', sku: 'BAT-BOSCH-S4-60', price: 85000, stock: 15, status: 'active', category: 'Batteries' },
   { id: 2, name: 'Huile moteur Total 5W-30 5L', sku: 'OIL-TOTAL-5W30-5L', price: 32000, stock: 45, status: 'active', category: 'Huiles' },
   { id: 3, name: 'Filtre à huile Mann W712/75', sku: 'FIL-MANN-W712', price: 6500, stock: 3, status: 'active', category: 'Filtres' },
@@ -14,7 +17,14 @@ export function SellerProductsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  const filteredProducts = mockProducts.filter(p => {
+  const { rows: products, set, act, error } = usePortal<SellerProduct>('seller.products', mockProducts);
+  const toggle = (p: SellerProduct) => {
+    const status = p.status === 'active' ? 'inactive' : 'active';
+    if (IS_DEMO) set(products.map((x) => (x.id === p.id ? { ...x, status } : x)));
+    else void act(() => portalApi(`/api/v1/seller/products/${p.id}`, { method: 'PUT', body: { status } }));
+  };
+
+  const filteredProducts = products.filter(p => {
     if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     return true;
@@ -63,6 +73,7 @@ export function SellerProductsPage() {
           </Link>
         </div>
 
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
         <div className="rounded-2xl border border-slate-100 bg-white shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -83,7 +94,7 @@ export function SellerProductsPage() {
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-lg">
-                          📦
+                          {product.image ? <img src={API_BASE + product.image} alt="" className="h-10 w-10 rounded-lg object-cover" /> : '📦'}
                         </div>
                         <span className="text-sm font-medium text-slate-900">{product.name}</span>
                       </div>
@@ -113,16 +124,17 @@ export function SellerProductsPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex gap-2">
-                        <button className="rounded-lg bg-blue-50 p-2 text-blue-600 hover:bg-blue-100">
-                          <Search className="h-4 w-4" />
-                        </button>
-                        <button className="rounded-lg bg-amber-50 p-2 text-amber-600 hover:bg-amber-100">
-                          <Filter className="h-4 w-4" />
+                        <Link to={`/seller/products/new?id=${product.id}`} title="Modifier" aria-label={`Modifier ${product.name}`} className="rounded-lg bg-blue-50 p-2 text-blue-600 hover:bg-blue-100">
+                          <Pencil className="h-4 w-4" />
+                        </Link>
+                        <button onClick={() => toggle(product)} title={product.status === 'active' ? 'Masquer' : 'Mettre en vente'} aria-label={`${product.status === 'active' ? 'Masquer' : 'Mettre en vente'} ${product.name}`} className="rounded-lg bg-amber-50 p-2 text-amber-600 hover:bg-amber-100">
+                          {product.status === 'active' ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                     </td>
                   </tr>
                 ))}
+                {filteredProducts.length === 0 && <tr><td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-500">Aucun produit.</td></tr>}
               </tbody>
             </table>
           </div>

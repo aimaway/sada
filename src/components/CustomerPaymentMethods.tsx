@@ -1,21 +1,15 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
 import {
   ArrowLeft, Plus, CreditCard, Smartphone, Trash2, CheckCircle2,
   X, Save, Shield, AlertCircle
 } from 'lucide-react';
 
-interface PaymentMethod {
-  id: string;
-  type: 'card' | 'orange_money' | 'inwi_money' | 'iam' | 'wafacash';
-  label: string;
-  isDefault: boolean;
-  lastUsed?: string;
-}
-
 export const CustomerPaymentMethods: React.FC = () => {
   const navigate = useNavigate();
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([
+  const stored = useSection<any[]>('payment_methods', [
     {
       id: 'pm1',
       type: 'card',
@@ -30,7 +24,10 @@ export const CustomerPaymentMethods: React.FC = () => {
       isDefault: false,
       lastUsed: '2024-03-10',
     },
-  ]);
+  ], [], true);
+  const NAMES: Record<string, string> = { cash: 'Espèces', orange_money: 'Orange Money', inwi_money: 'inwi Money', iam: 'Maroc Telecom', wafacash: 'Wafacash' };
+  const paymentMethods: any[] = stored.value.map((x) => (IS_DEMO ? x : { ...x, label: [NAMES[x.type], x.phone].filter(Boolean).join(' - ') }));
+  const setPaymentMethods = (rows: any[]) => stored.set(IS_DEMO ? rows : rows.map(({ id, type, phone, isDefault }) => ({ id, type: type === 'maroc_telecom' ? 'iam' : type, phone: phone ?? '', isDefault })));
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [newMethod, setNewMethod] = useState({
@@ -43,8 +40,9 @@ export const CustomerPaymentMethods: React.FC = () => {
   });
 
   const handleAddMethod = () => {
-    const method: PaymentMethod = {
+    const method: any = {
       id: `pm${Date.now()}`,
+      phone: newMethod.phone,
       type: newMethod.type as any,
       label: newMethod.type === 'card'
         ? `${newMethod.cardName} •••• ${newMethod.cardNumber.slice(-4)}`
@@ -181,9 +179,9 @@ export const CustomerPaymentMethods: React.FC = () => {
           <div className="flex items-start gap-3">
             <Shield className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-blue-800">Paiements 100% sécurisés</p>
+              <p className="text-sm font-semibold text-blue-800">{IS_DEMO ? 'Paiements 100% sécurisés' : 'Aucune carte enregistrée ici'}</p>
               <p className="text-xs text-blue-700 mt-1">
-                Toutes vos transactions sont cryptées et sécurisées. Vos informations de paiement ne sont jamais stockées sur nos serveurs.
+                {IS_DEMO ? 'Toutes vos transactions sont cryptées et sécurisées. Vos informations de paiement ne sont jamais stockées sur nos serveurs.' : 'Ce sont vos préférences. Un numéro de carte se saisit uniquement sur la page de la banque, au moment de payer.'}
               </p>
             </div>
           </div>
@@ -194,7 +192,7 @@ export const CustomerPaymentMethods: React.FC = () => {
           <h3 className="font-semibold text-slate-800 mb-3">Méthodes disponibles</h3>
           <div className="space-y-2">
             {[
-              { icon: <CreditCard className="w-4 h-4 text-blue-600" />, name: 'Carte bancaire', desc: 'Visa, Mastercard, CMI' },
+              { icon: <CreditCard className="w-4 h-4 text-blue-600" />, name: IS_DEMO ? 'Carte bancaire' : 'Espèces', desc: IS_DEMO ? 'Visa, Mastercard, CMI' : 'Au professionnel, après le travail' },
               { icon: <Smartphone className="w-4 h-4 text-orange-600" />, name: 'Orange Money', desc: 'Paiement mobile' },
               { icon: <Smartphone className="w-4 h-4 text-purple-600" />, name: 'inwi Money', desc: 'Portefeuille mobile' },
               { icon: <Smartphone className="w-4 h-4 text-green-600" />, name: 'Maroc Telecom', desc: 'IAM Mobile Payment' },
@@ -241,7 +239,7 @@ export const CustomerPaymentMethods: React.FC = () => {
                     className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
                   >
                     <option value="">Sélectionner une méthode</option>
-                    <option value="card">Carte bancaire</option>
+                    {IS_DEMO ? <option value="card">Carte bancaire</option> : <option value="cash">Espèces</option>}
                     <option value="orange_money">Orange Money</option>
                     <option value="inwi_money">inwi Money</option>
                     <option value="iam">Maroc Telecom</option>
@@ -314,7 +312,7 @@ export const CustomerPaymentMethods: React.FC = () => {
 
                 <button
                   onClick={handleAddMethod}
-                  disabled={!newMethod.type || (newMethod.type === 'card' && (!newMethod.cardNumber || !newMethod.cardName || !newMethod.expiry || !newMethod.cvv)) || (newMethod.type !== 'card' && !newMethod.phone)}
+                  disabled={!newMethod.type || (newMethod.type === 'card' && (!newMethod.cardNumber || !newMethod.cardName || !newMethod.expiry || !newMethod.cvv)) || (newMethod.type !== 'card' && newMethod.type !== 'cash' && !newMethod.phone)}
                   className="w-full py-4 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <Save className="w-5 h-5" />

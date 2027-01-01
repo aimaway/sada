@@ -27,6 +27,7 @@ from app.database import get_db
 from app.api.partnerships import partner_discounts
 from app.core.platform import commission_percent
 from app.core.rate_limit import hit
+from app.services import wallet
 from app.services.alerts import alert
 from app.models import (
     User, ProviderProfile, Notification, ProductCategory,
@@ -441,7 +442,7 @@ def settle_delivery(db: Session, o: Order, seller: ProviderProfile) -> None:
     """Livree : le vendeur a encaisse en direct, sa commission est due."""
     commission = _record_payment(db, o, seller)
     if commission:
-        seller.wallet_balance = (seller.wallet_balance or 0) - commission.commission_amount
+        wallet.move(db, seller, -commission.commission_amount, "commission", f"Commission, commande {o.order_number}")
 
 
 def restock(db: Session, o: Order, user_id: int) -> None:

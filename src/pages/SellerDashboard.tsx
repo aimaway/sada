@@ -14,12 +14,15 @@ import { StatCard } from '../components/ui/StatCard';
 import { RevenueChart } from '../components/ui/RevenueChart';
 import { OrderStatusBadge } from '../components/ui/OrderStatusBadge';
 import { useApp } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { ProStatus } from '../live/Pro';
 import {
   formatMoney,
-  loadState,
   seedSellerOrders,
   seedSellerProducts,
   SellerOrder,
+  SellerProduct,
+  usePortal,
 } from '../shared/portalStore';
 
 type DashboardData = {
@@ -41,19 +44,19 @@ type DashboardData = {
 export function SellerDashboard() {
   const navigate = useNavigate();
   const { user } = useApp();
-  const [loading, setLoading] = useState(true);
+  const { rows: allOrders, loading: l1, error } = usePortal<SellerOrder>('seller.orders', seedSellerOrders);
+  const { rows: products, loading: l2 } = usePortal<SellerProduct>('seller.products', seedSellerProducts);
+  const loading = l1 || l2;
   const [data, setData] = useState<DashboardData | null>(null);
 
   useEffect(() => {
-    // Data comes from the local portal store (persisted in localStorage).
-    // When the backend endpoints are ready, replace this with an API fetch.
-    const orders = loadState<SellerOrder[]>('seller.orders', seedSellerOrders);
-    const products = loadState('seller.products', seedSellerProducts);
+    if (loading || error) return;
+    const orders = allOrders.filter((o) => o.status !== 'cancelled');
 
     const dashboardData: DashboardData = {
       totalOrders: orders.length,
       totalSales: orders.reduce((sum, o) => sum + o.total, 0),
-      pendingOrders: orders.filter((o) => o.status === 'pending' || o.status === 'processing').length,
+      pendingOrders: orders.filter((o) => ['pending', 'confirmed', 'processing'].includes(o.status)).length,
       lowStockProducts: products.filter((p) => p.stock < 5).length,
       revenueData: [...orders]
         .sort((a, b) => a.date.localeCompare(b.date))
@@ -75,8 +78,7 @@ export function SellerDashboard() {
     };
 
     setData(dashboardData);
-    setLoading(false);
-  }, []);
+  }, [allOrders, products, loading, error]);
 
   if (loading) {
     return (
@@ -89,12 +91,14 @@ export function SellerDashboard() {
     );
   }
 
+  if (!data && !error) return null;
+
   if (!data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="text-center">
           <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
-          <p className="mt-4 text-sm text-slate-600">Erreur lors du chargement des données</p>
+          <p className="mt-4 text-sm text-slate-600">{error || 'Erreur lors du chargement des données'}</p>
         </div>
       </div>
     );
@@ -111,6 +115,8 @@ export function SellerDashboard() {
             Gérez vos produits, vos commandes et votre activité.
           </p>
         </header>
+
+        {!IS_DEMO && <ProStatus />}
 
         {/* Statistics Cards */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

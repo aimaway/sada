@@ -2,12 +2,14 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Gift, Star, Crown, Zap, TrendingUp, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { PlanCard, usePlanCards } from '../live/plans';
 
 export const MechanicPlans: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useApp();
 
-  const mechanicPlans = [
+  const plans: PlanCard[] = [
     {
       id: 'starter',
       name: 'Starter',
@@ -61,6 +63,7 @@ export const MechanicPlans: React.FC = () => {
       popular: true,
     },
   ];
+  const { cards, rate, currentName, subscribe, error } = usePlanCards(plans, ['Commission 10 %', 'Toutes les demandes de vos services', 'Statistiques et avis']);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -85,26 +88,27 @@ export const MechanicPlans: React.FC = () => {
               <Star className="w-5 h-5 text-blue-600" />
               Plan actuel
             </h3>
-            <span className="text-sm font-bold text-blue-600">Starter</span>
+            <span className="text-sm font-bold text-blue-600">{currentName ?? 'Starter'}</span>
           </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Commission</span>
-              <span className="font-medium text-slate-800">10%</span>
+              <span className="font-medium text-slate-800">{rate ?? '10%'}</span>
             </div>
-            <div className="flex items-center justify-between text-sm">
+            {IS_DEMO && <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Services débloqués</span>
               <span className="font-medium text-slate-800">3 / 8</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
+            </div>}
+            {IS_DEMO && <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Visibilité</span>
               <span className="font-medium text-slate-800">Standard</span>
-            </div>
+            </div>}
           </div>
         </div>
 
         {/* Plans List */}
-        {mechanicPlans.map((plan) => (
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        {cards.map((plan) => (
           <div
             key={plan.id}
             className={`bg-white rounded-2xl border-2 overflow-hidden ${
@@ -132,7 +136,7 @@ export const MechanicPlans: React.FC = () => {
                   <h3 className="text-xl font-bold text-slate-800">{plan.name}</h3>
                   <div className="flex items-baseline gap-1">
                     <span className="text-3xl font-bold text-slate-800">{plan.price}</span>
-                    <span className="text-sm text-slate-500">MAD/mois</span>
+                    <span className="text-sm text-slate-500">{IS_DEMO ? 'MAD/mois' : 'MAD / 30 jours'}</span>
                   </div>
                 </div>
               </div>
@@ -147,7 +151,8 @@ export const MechanicPlans: React.FC = () => {
               </div>
 
               <button
-                disabled={plan.current}
+                disabled={plan.current || (!IS_DEMO && plan.price === 0)}
+                onClick={() => subscribe(plan)}
                 className={`w-full py-3 rounded-xl font-bold transition-colors ${
                   plan.current
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -161,7 +166,7 @@ export const MechanicPlans: React.FC = () => {
         ))}
 
         {/* Benefits Summary */}
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-4 border border-blue-200">
+        {IS_DEMO && <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-4 border border-blue-200">
           <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
             <Gift className="w-5 h-5 text-blue-600" />
             Avantages des plans professionnels
@@ -184,7 +189,7 @@ export const MechanicPlans: React.FC = () => {
               <p className="text-sm text-slate-700">Accédez à des formations et outils exclusifs</p>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

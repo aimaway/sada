@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { LiveSecurity } from '../live/Security';
 import { useApp } from '../shared/context';
 import {
   ArrowLeft, Lock, Eye, EyeOff, Shield, Smartphone, Mail, Save,
   CheckCircle2, AlertCircle, Key, Fingerprint
 } from 'lucide-react';
 
-export const CustomerSecurity: React.FC = () => {
+export const CustomerSecurity: React.FC = () => (IS_DEMO ? <DemoSecurity /> : <LiveSecurity />);
+
+const DemoSecurity: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const { user } = useApp();

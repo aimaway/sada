@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { ArrowLeft, Plus, Edit, Upload, CheckCircle2, Star, MapPin, Award, Shield } from 'lucide-react';
 import { mockTunerData } from '../data/mockDataGlobal';
+import { portalApi } from '../shared/apiClient';
+import { API_BASE, IS_DEMO } from '../shared/runtime';
+import { newId, useRemote, useSection } from '../shared/section';
+
+type Certificate = { id: string; name: string; issuer: string; date: string | null; verified?: boolean };
+const EMPTY = { name: '', bio: '', address: '', city: '', avatar: null as string | null, yearsExperience: 0, languages: [] as string[], serviceRadius: 30, specialties: [] as string[], equipment: [] as string[], certificates: [] as Certificate[] };
 
 export const TunerProfileEdit: React.FC = () => {
   const toast = useToast();
@@ -51,6 +57,37 @@ export const TunerProfileEdit: React.FC = () => {
     'Oscilloscope',
     'Outil diagnostic',
   ]);
+
+  // Hors démo : chargé du serveur puis recopié dans les champs ci-dessus, enregistré par « Sauvegarder ».
+  const stored = useSection('pro_profile', EMPTY, EMPTY);
+  const me = useRemote<any>('/api/v1/pro/me', null, (r) => r);
+  const [avatar, setAvatar] = useState<string | null>(null);
+  useEffect(() => {
+    if (IS_DEMO || !stored.ready) return;
+    const v = stored.value;
+    setProfile((p) => ({ ...p, name: v.name, phone: user?.phone ?? '', email: '', description: v.bio, address: v.address, city: v.city, serviceRadius: v.serviceRadius, yearsExperience: v.yearsExperience, languages: v.languages }));
+    setSpecialties(v.specialties); setEquipment(v.equipment); setCertificates(v.certificates.map((c) => ({ ...c, verified: false })) as any); setAvatar(v.avatar);
+  }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changeAvatar = async (file?: File) => {
+    if (!file) return;
+    const data = new FormData(); data.append('files', file);
+    try { setAvatar((await portalApi('/api/v1/pro/images', { method: 'POST', body: data })).images[0]); } catch (e: any) { toast(e.message); }
+  };
+  const saveAll = async () => {
+    if (!IS_DEMO) {
+      const ok = await stored.save({ name: profile.name, bio: profile.description, address: profile.address, city: profile.city, avatar, yearsExperience: profile.yearsExperience, languages: profile.languages, serviceRadius: profile.serviceRadius,
+        specialties, equipment, certificates: certificates.map((c: any) => ({ id: c.id, name: c.name, issuer: c.issuer, date: c.date || null })) });
+      if (!ok) return;
+    }
+    toast('Profil sauvegardé !');
+    navigate('/tuner/dashboard');
+  };
+  const addCertificate = () => {
+    const name = prompt('Nom du certificat ?'); if (!name?.trim()) return;
+    const issuer = prompt('Organisme ?') ?? '';
+    setCertificates([...certificates, { id: newId(), name: name.trim(), issuer, date: '', verified: false }]);
+  };
+  const addLanguage = () => { const l = prompt('Langue ?')?.trim(); if (l && !profile.languages.includes(l)) setProfile({ ...profile, languages: [...profile.languages, l] }); };
 
   const availableSpecialties = [
     'Stage 1',
@@ -115,22 +152,25 @@ export const TunerProfileEdit: React.FC = () => {
         <div className="flex items-start gap-4">
           <div className="relative">
             <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl">
-              {profile.profileImage ? (
+              {avatar ? (
+                <img src={API_BASE + avatar} alt="" className="w-full h-full rounded-full object-cover" />
+              ) : profile.profileImage ? (
                 <img src={profile.profileImage} alt="Profile" className="w-full h-full rounded-full object-cover" />
               ) : (
                 '🏎️'
               )}
             </div>
-            <button className="absolute bottom-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg">
-              <Upload className="w-4 h-4 text-red-600" />
-            </button>
+            <label className="cursor-pointer absolute bottom-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg" aria-label="Changer la photo">
+                <Upload className="w-4 h-4 text-red-600" />
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void changeAvatar(e.target.files?.[0])} />
+              </label>
           </div>
 
           <div className="flex-1">
             <h2 className="text-2xl font-bold">{profile.name}</h2>
             <div className="flex items-center gap-2 mt-1">
               <Star className="w-4 h-4 fill-yellow-300 text-yellow-300" />
-              <span>{mockTunerData.profile.rating} ({mockTunerData.profile.totalReviews} avis)</span>
+              <span>{IS_DEMO ? `${mockTunerData.profile.rating} (${mockTunerData.profile.totalReviews} avis)` : me.data?.review_count ? `${me.data.rating} (${me.data.review_count} avis)` : 'Pas encore d\'avis'}</span>
             </div>
             <div className="flex items-center gap-2 mt-1">
               <Award className="w-4 h-4" />
@@ -141,7 +181,7 @@ export const TunerProfileEdit: React.FC = () => {
 
         {/* Badges */}
         <div className="flex flex-wrap gap-2 mt-4">
-          {mockTunerData.profile.certifications.map((cert, i) => (
+          {(IS_DEMO ? mockTunerData.profile.certifications : certificates.map((c) => c.name)).map((cert, i) => (
             <span key={i} className="px-3 py-1 bg-white/20 rounded-full text-xs font-medium">
               {cert}
             </span>
@@ -320,7 +360,7 @@ export const TunerProfileEdit: React.FC = () => {
             <div className="bg-white p-4 rounded-2xl border border-slate-200">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-semibold text-slate-800">Mes certificats</h3>
-                <button className="flex items-center gap-1 px-3 py-1 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700">
+                <button onClick={addCertificate} className="flex items-center gap-1 px-3 py-1 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700">
                   <Plus className="w-4 h-4" />
                   Ajouter
                 </button>
@@ -334,7 +374,7 @@ export const TunerProfileEdit: React.FC = () => {
                         <h4 className="font-medium text-slate-800">{cert.name}</h4>
                         <p className="text-xs text-slate-500">{cert.issuer}</p>
                         <p className="text-xs text-slate-500">
-                          {new Date(cert.date).toLocaleDateString('fr-FR')}
+                          {cert.date && new Date(cert.date).toLocaleDateString('fr-FR')}
                         </p>
                       </div>
                       {cert.verified ? (
@@ -344,7 +384,7 @@ export const TunerProfileEdit: React.FC = () => {
                         </span>
                       ) : (
                         <span className="px-2 py-1 bg-amber-100 text-amber-700 text-xs rounded-full">
-                          En attente
+                          {IS_DEMO ? 'En attente' : 'Déclaré'}
                         </span>
                       )}
                     </div>
@@ -403,7 +443,7 @@ export const TunerProfileEdit: React.FC = () => {
                 <div>
                   <p className="text-sm font-semibold text-red-800">Équipement vérifié</p>
                   <p className="text-xs text-red-700 mt-1">
-                    Votre équipement sera vérifié par notre équipe pour garantir la qualité de vos services.
+                    {IS_DEMO ? 'Votre équipement sera vérifié par notre équipe pour garantir la qualité de vos services.' : 'Il apparaît sur votre fiche publique.'}
                   </p>
                 </div>
               </div>
@@ -415,10 +455,7 @@ export const TunerProfileEdit: React.FC = () => {
       {/* Save Button */}
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-4">
         <button
-          onClick={() => {
-            toast('Profil sauvegardé !');
-            navigate('/tuner/dashboard');
-          }}
+          onClick={() => void saveAll()}
           className="w-full py-4 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700"
         >
           Sauvegarder les modifications

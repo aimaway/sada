@@ -22,6 +22,7 @@ from app.core.rate_limit import client_ip, hit
 from app.core.rbac import get_current_user
 from app.core.session import clear_session, decode_token, read_token, session_response
 from app.core.uploads import image_path
+from app.services import sections, wallet
 
 # Import seller and tuner routers
 from app.api import seller, tuner
@@ -31,7 +32,7 @@ from app.api import marketplace, ifix_ai
 from app.api import admin as _admin
 # Import 2FA, partnerships et boutique mécanicien
 from app.api import twofa, partnerships, mechstore, customer_dashboard, otp_auth
-from app.api import experts, packs, platform_admin, pro, tuning
+from app.api import experts, packs, platform_admin, pro, tuning, workspace
 
 # En production, le schema est gere par Alembic (alembic upgrade head).
 from app.database import Base
@@ -375,7 +376,8 @@ def get_providers(
     db: Session = Depends(get_db)
 ):
     """Obtenir la liste des providers avec filtres"""
-    query = db.query(ProviderProfile)
+    query = db.query(ProviderProfile).join(User, User.id == ProviderProfile.user_id).filter(
+        ProviderProfile.verification_status.in_(("approved", "verified")), User.status == "active")
     
     if type:
         query = query.filter(ProviderProfile.type == type)
@@ -399,23 +401,24 @@ def get_providers(
             "avatar": p.avatar,
             "bio": p.bio,
             "verified": p.verified,
-            "rating": p.rating,
-            "review_count": p.review_count,
+            "rating": p.rating if v["showRating"] else None,
+            "review_count": p.review_count if v["showReviews"] else None,
             "jobs_completed": p.jobs_completed,
             "city": p.city,
             "is_online": p.is_online,
             "specialties": p.specialties,
             "response_time": p.response_time
         }
-        for p in providers
+        for p, v in sections.publicly_visible(db, providers)
     ]
 
 
 @app.get("/api/v1/providers/{slug}")
 def get_provider_by_slug(slug: str, db: Session = Depends(get_db)):
     """Obtenir le profil complet d'un provider"""
-    provider = db.query(ProviderProfile).filter(ProviderProfile.slug == slug).first()
-    if not provider:
+    provider = db.query(ProviderProfile).filter(
+        ProviderProfile.slug == slug, ProviderProfile.verification_status.in_(("approved", "verified"))).first()
+    if not provider or not sections.publicly_visible(db, [provider]):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Provider non trouvé"
@@ -437,7 +440,6 @@ def get_provider_by_slug(slug: str, db: Session = Depends(get_db)):
         "response_time": provider.response_time,
         "completion_rate": provider.completion_rate,
         "city": provider.city,
-        "address": provider.address,
         "service_zone": provider.service_zone,
         "is_online": provider.is_online,
         "languages": provider.languages,
@@ -665,7 +667,7 @@ def close_job(
     # plus bas ne reduit pas la commission.
     rate = commission_percent(db, provider.user_id, settings.JOB_COMMISSION_PERCENT)
     commission = max(final_amount, job.agreed_price) * rate // 100
-    provider.wallet_balance = (provider.wallet_balance or 0) - commission
+    wallet.move(db, provider, -commission, "commission", f"Commission, intervention {job.id}")
     
     db.commit()
     
@@ -738,7 +740,8 @@ app.include_router(_gc.router, prefix="/api/v1", tags=["Global Config"])
 for _name, _router in (("store", seller.router), ("store", mechstore.router), ("tuning", tuner.router),
                        ("tuning", tuning.router), ("partnerships", partnerships.router)):
     app.include_router(_router, prefix="/api/v1", dependencies=[Depends(require_module(_name))])
-for _router in (ifix_ai.router, experts.router, packs.router, pro.router, platform_admin.router, platform_admin.public):
+for _router in (ifix_ai.router, experts.router, packs.router, pro.router, platform_admin.router, platform_admin.public,
+                workspace.router, workspace.admin):
     app.include_router(_router)
 
 app.include_router(marketplace.router)

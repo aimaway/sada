@@ -6,11 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.api import workspace
 from app.core.platform import module_on
 from app.core.rate_limit import hit
 from app.core.rbac import get_current_user, require_role
 from app.core.session import clear_session
-from app.core.uploads import save_images
+from app.core.uploads import delete_private_image, save_images
 from app.database import get_db
 from app.models import (
     ExpertThread, Job, JobStatus, Notification, Order, Product, ProviderProfile, ProviderType, ServiceRequest, TuningRequest,
@@ -70,7 +71,7 @@ def save_me(body: ProBody, db: Session = Depends(get_db), user: User = Pro):
 
 
 @router.post("/pro/images", status_code=201)
-def upload(files: list[UploadFile] = File(...), user: User = Pro):
+def upload(files: list[UploadFile] = File(...), user: User = Depends(require_role("mechanic", "seller", "tuner"))):
     hit(f"pro-img:{user.id}", 30, 3600)
     return {"images": [f"/api/v1/images/{n}" for n in save_images(files)]}
 
@@ -119,10 +120,13 @@ def delete_me(response: Response, db: Session = Depends(get_db), user: User = De
         db.query(TuningService).filter(TuningService.tuner_id == pp.id).update({"is_available": False})
         pp.name, pp.bio, pp.address, pp.verification_status, pp.is_online = "Compte supprimé", None, None, "deleted", False
         pp.verified = False
+    gone = workspace.erase(db, user.id)
     account = db.get(User, user.id)
     account.phone, account.full_name, account.email = f"supprime-{user.id}", "Compte supprimé", None
     account.password_hash, account.status = "!", "deleted"
     account.session_version = (account.session_version or 0) + 1
     db.commit()
+    for name in gone:
+        delete_private_image(name)
     clear_session(response)
     return {"ok": True}

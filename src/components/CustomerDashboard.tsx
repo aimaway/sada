@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../shared/context';
 import { portalApi } from '../shared/apiClient';
+import { isRouteLive } from '../shared/runtime';
 
 // ============================================
 // TOMOBILY — Customer Command Center Dashboard
@@ -92,12 +93,13 @@ export const CustomerDashboard: React.FC = () => {
     { label: 'Total dépensé', value: data?.stats ? fmtMAD(data.stats.total_spent_centimes) : undefined, to: '/customer/orders', icon: <Receipt className="w-5 h-5" />, money: true },
   ];
 
+  // Un module fermé par l'admin n'est pas proposé.
   const quickActions = [
     { label: 'Trouver un mécanicien', desc: 'Professionnels vérifiés près de vous', to: '/discover', icon: <Search className="w-6 h-6" />, color: 'bg-blue-50 text-blue-600 border-blue-100' },
     { label: 'Demander un service', desc: 'Décrivez votre besoin, recevez des offres', to: '/customer/new-request', icon: <Wrench className="w-6 h-6" />, color: 'bg-indigo-50 text-indigo-600 border-indigo-100' },
     { label: 'Boutique auto', desc: 'Pièces et accessoires', to: '/customer/shop', icon: <ShoppingCart className="w-6 h-6" />, color: 'bg-emerald-50 text-emerald-600 border-emerald-100' },
     { label: 'Gérer mes véhicules', desc: 'Kilométrage, entretien, historique', to: '/customer/vehicles', icon: <Car className="w-6 h-6" />, color: 'bg-amber-50 text-amber-600 border-amber-100' },
-  ];
+  ].filter((a) => isRouteLive(a.to));
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
@@ -115,7 +117,7 @@ export const CustomerDashboard: React.FC = () => {
             className="relative p-2 rounded-full hover:bg-slate-100 text-slate-600">
             <Bell className="w-5 h-5" />
           </button>
-          <button onClick={() => navigate('/customer/profile/settings')} aria-label="Paramètres du compte"
+          <button onClick={() => navigate('/customer/profile/info')} aria-label="Paramètres du compte"
             className="p-2 rounded-full hover:bg-slate-100 text-slate-600">
             <Settings className="w-5 h-5" />
           </button>
@@ -137,7 +139,7 @@ export const CustomerDashboard: React.FC = () => {
       </div>
 
       {/* 3. IFIX AI hero card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0b1f3a] via-[#12305c] to-[#1d4ed8] text-white p-6 shadow-lg">
+      {isRouteLive('/customer/ifix') && <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0b1f3a] via-[#12305c] to-[#1d4ed8] text-white p-6 shadow-lg">
         <div className="absolute -right-6 -top-6 w-40 h-40 bg-blue-400/20 rounded-full blur-2xl" />
         <div className="relative flex flex-col md:flex-row md:items-center gap-4">
           <div className="w-16 h-16 shrink-0 rounded-2xl bg-white/10 backdrop-blur flex items-center justify-center border border-white/20">
@@ -149,8 +151,8 @@ export const CustomerDashboard: React.FC = () => {
               <span className="text-[10px] uppercase tracking-wide bg-cyan-400/20 text-cyan-200 border border-cyan-300/30 rounded-full px-2 py-0.5">Assistant diagnostic</span>
             </div>
             <p className="text-sm text-blue-100 max-w-xl">
-              Décrivez un symptôme ou une voyant allumé : IFIX analyse votre problème, pose les bonnes questions
-              et vous oriente vers le bon professionnel. Gratuit pendant la phase de démonstration.
+              Décrivez un symptôme ou un voyant allumé : IFIX analyse votre problème, pose les bonnes questions
+              et vous oriente vers le bon professionnel. Trois diagnostics sont offerts.
             </p>
           </div>
           <button onClick={() => navigate('/customer/ifix')}
@@ -158,7 +160,7 @@ export const CustomerDashboard: React.FC = () => {
             <Bot className="w-5 h-5" /> Interroger IFIX AI
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* 4. Quick actions */}
       <div>
@@ -308,7 +310,7 @@ export const CustomerDashboard: React.FC = () => {
         <div className="h-2 bg-white rounded-full overflow-hidden border border-amber-200">
           <div className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all" style={{ width: `${tierProgress}%` }} />
         </div>
-        <p className="text-xs text-slate-500 mt-2">Les points sont crédités sur vos interventions réelles ; aucune donnée n’est simulée.</p>
+        <p className="text-xs text-slate-500 mt-2">1 point pour 10 MAD dépensés sur TomoBily.</p>
       </div>
     </div>
   );

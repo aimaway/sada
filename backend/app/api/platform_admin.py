@@ -22,7 +22,8 @@ Admin = Depends(require_role("admin"))
 @public.get("/modules")
 def modules():
     """Services ouverts, lus par l'application au demarrage. Aucune cle ici."""
-    return {"modules": {m: module_on(m) for m in MODULES}}
+    return {"modules": {m: module_on(m) for m in MODULES},
+            "support": {"phone": settings.SUPPORT_PHONE, "email": settings.SUPPORT_EMAIL}}
 
 
 def _log(db: Session, admin: User, action: str, kind: str, id_: Optional[int] = None, **details) -> None:

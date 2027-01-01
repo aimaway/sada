@@ -7,6 +7,7 @@ from app.database import SessionLocal
 from app.models import Job, JobStatus, ProviderProfile
 from app.api import experts
 from app.config import settings
+from app.services import wallet
 from app.core.platform import commission_percent, refresh
 import logging
 
@@ -52,15 +53,9 @@ def check_auto_close_jobs():
             if provider:
                 rate = commission_percent(db, provider.user_id, settings.JOB_COMMISSION_PERCENT)
                 commission = job.agreed_price * rate // 100
-                provider.wallet_balance = (provider.wallet_balance or 0) - commission
+                wallet.move(db, provider, -commission, "commission", f"Commission, intervention {job.id} (clôture automatique)")
                 
-                # Vérifier si le wallet est suffisant
-                if provider.wallet_balance < provider.min_wallet_balance:
-                    provider.is_online = False
-                    logger.warning(
-                        f"Provider {provider.id} wallet below minimum, set offline"
-                    )
-            
+
             logger.info(
                 f"Job {job.id} auto-closed after 24h. "
                 f"Commission {commission} charged to provider {provider.id if provider else 'N/A'}"

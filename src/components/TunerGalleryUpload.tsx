@@ -3,6 +3,9 @@ import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Upload, Camera, Video, Image as ImageIcon, X, CheckCircle2 } from 'lucide-react';
 import { mockTunerData } from '../data/mockDataGlobal';
+import { portalApi } from '../shared/apiClient';
+import { TunerProject, usePortal } from '../shared/portalStore';
+import { IS_DEMO } from '../shared/runtime';
 
 export const TunerGalleryUpload: React.FC = () => {
   const toast = useToast();
@@ -31,6 +34,25 @@ export const TunerGalleryUpload: React.FC = () => {
     setPreviews(newPreviews);
   };
 
+  // Hors démo, une réalisation vient d'un projet terminé : le client doit accepter ses photos.
+  const { rows: projects, loading } = usePortal<TunerProject>('tuner.projects', []);
+  const finished = projects.filter((p) => p.status === 'completed');
+  const [projectId, setProjectId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const publish = async () => {
+    const project = finished.find((p) => p.id === Number(projectId));
+    if (!project) return;
+    setBusy(true);
+    try {
+      const data = new FormData();
+      uploadedFiles.slice(0, 5).forEach((f) => data.append('files', f));
+      const { images } = await portalApi('/api/v1/pro/images', { method: 'POST', body: data });
+      await portalApi('/api/v1/tuner/portfolio', { method: 'POST', body: { project_id: project.id, title: project.projectType, description: description || null, photos: images } });
+      toast('Photos envoyées. Elles seront publiées après l\'accord du client.');
+      navigate('/tuner/portfolio');
+    } catch (e: any) { toast(e.message); } finally { setBusy(false); }
+  };
+
   const handleUpload = () => {
     if (uploadedFiles.length === 0) {
       toast('Veuillez sélectionner des fichiers');
@@ -38,6 +60,7 @@ export const TunerGalleryUpload: React.FC = () => {
     }
 
     // Simulate upload
+    if (!IS_DEMO) { void publish(); return; }
     toast(`Upload de ${uploadedFiles.length} fichier(s) en cours...`);
     setTimeout(() => {
       toast('Upload réussi !');
@@ -72,7 +95,7 @@ export const TunerGalleryUpload: React.FC = () => {
             <ImageIcon className="w-4 h-4" />
             Photos
           </button>
-          <button
+          {IS_DEMO && <button
             onClick={() => setActiveTab('videos')}
             className={`flex-1 py-3 text-sm font-medium border-b-2 transition-colors flex items-center justify-center gap-2 ${
               activeTab === 'videos'
@@ -82,13 +105,13 @@ export const TunerGalleryUpload: React.FC = () => {
           >
             <Video className="w-4 h-4" />
             Vidéos
-          </button>
+          </button>}
         </div>
       </div>
 
       <div className="px-4 py-6 space-y-4">
         {/* Upload Type */}
-        {activeTab === 'photos' && (
+        {IS_DEMO && activeTab === 'photos' && (
           <div className="bg-white rounded-2xl p-4 border border-slate-200">
             <label className="text-sm font-medium text-slate-700 mb-3 block">Type de photo</label>
             <div className="grid grid-cols-2 gap-3">
@@ -120,7 +143,8 @@ export const TunerGalleryUpload: React.FC = () => {
           </div>
         )}
 
-        {/* Stage Selection */}
+        {IS_DEMO ? <>
+          {/* Stage Selection */}
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <label className="text-sm font-medium text-slate-700 mb-3 block">Stage de préparation</label>
           <select
@@ -148,8 +172,16 @@ export const TunerGalleryUpload: React.FC = () => {
             className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
           />
         </div>
-
-        {/* Description */}
+          </> : (
+            <label className="block text-sm font-medium text-slate-700">Projet terminé
+              <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3">
+                <option value="">Sélectionner un projet</option>
+                {finished.map((p) => <option key={p.id} value={p.id}>{p.vehicle}, {p.projectType}</option>)}
+              </select>
+              {!loading && finished.length === 0 && <span className="mt-1 block text-xs font-normal text-slate-500">Terminez d'abord un projet pour ajouter ses photos.</span>}
+            </label>
+          )}
+          {/* Description */}
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <label className="text-sm font-medium text-slate-700 mb-3 block">Description</label>
           <textarea
@@ -169,7 +201,7 @@ export const TunerGalleryUpload: React.FC = () => {
           
           <input
             type="file"
-            accept={activeTab === 'photos' ? 'image/*' : 'video/*'}
+            accept={!IS_DEMO ? 'image/jpeg,image/png,image/webp' : activeTab === 'photos' ? 'image/*' : 'video/*'}
             multiple
             onChange={handleFileSelect}
             className="hidden"
@@ -189,7 +221,7 @@ export const TunerGalleryUpload: React.FC = () => {
               Cliquez pour sélectionner des {activeTab === 'photos' ? 'photos' : 'vidéos'}
             </p>
             <p className="text-xs text-slate-500 text-center mt-1">
-              {activeTab === 'photos' ? 'JPG, PNG jusqu\'à 10MB' : 'MP4, MOV jusqu\'à 100MB'}
+              {!IS_DEMO ? 'JPEG, PNG ou WebP, 5 photos de 5 Mo au plus' : activeTab === 'photos' ? 'JPG, PNG jusqu\'à 10MB' : 'MP4, MOV jusqu\'à 100MB'}
             </p>
           </label>
 
@@ -241,7 +273,7 @@ export const TunerGalleryUpload: React.FC = () => {
         {/* Upload Button */}
         <button
           onClick={handleUpload}
-          disabled={uploadedFiles.length === 0 || !selectedStage || !vehicleModel}
+          disabled={busy || uploadedFiles.length === 0 || (IS_DEMO ? !selectedStage || !vehicleModel : !projectId)}
           className="w-full py-4 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           <Upload className="w-5 h-5" />

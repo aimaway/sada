@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { LiveJobs } from '../live/Mechanic';
 import { ArrowLeft, CheckCircle, Clock, AlertTriangle, Camera, DollarSign, MessageCircle } from 'lucide-react';
 
 // Mock data for demo
@@ -35,7 +37,9 @@ const mockJobs = [
   },
 ];
 
-export const JobManagement: React.FC = () => {
+export const JobManagement: React.FC = () => (IS_DEMO ? <DemoJobManagement /> : <LiveJobs />);
+
+const DemoJobManagement: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const [jobs, setJobs] = useState(mockJobs);
