@@ -141,6 +141,7 @@ def test_boutique_de_bout_en_bout():
         ok(client.put(statut, headers=vendeur, params={"new_status": etape}))
     assert wallet(sid) == avant - 2000  # 5 % de 400 MAD
     assert ok(client.get(f"{V}/store/orders", headers=client_h))["items"][0]["payment_status"] == "completed"
+    assert ok(client.get(f"{V}/store/orders", headers=client_h))["items"][0]["seller"]["phone"] == "+212613000010"
 
     o = ok(client.post(f"{V}/store/orders", headers=client_h, json=corps), 201)
     ok(client.put(f"{V}/seller/orders/{o['order_id']}/status", headers=vendeur, params={"new_status": "cancelled"}))

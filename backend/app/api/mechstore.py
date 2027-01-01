@@ -393,7 +393,12 @@ def my_orders(user: User = Depends(get_current_user), db: Session = Depends(get_
     out = []
     for o in rows:
         items = db.query(OrderItem).filter(OrderItem.order_id == o.id).all()
+        sp = db.get(ProviderProfile, o.seller_id)
+        su = db.get(User, sp.user_id) if sp else None
         out.append({
+            # L'acheteur regle et recupere sa commande chez le vendeur : il lui faut ses coordonnees.
+            "seller": {"name": sp.name, "address": ", ".join(filter(None, [sp.address, sp.city])),
+                       "phone": su.phone if o.status != OrderStatus.CANCELLED else None} if su else None,
             "id": o.id, "order_number": o.order_number,
             "status": o.status.value if hasattr(o.status, "value") else str(o.status),
             "payment_status": o.payment_status.value if hasattr(o.payment_status, "value") else str(o.payment_status),

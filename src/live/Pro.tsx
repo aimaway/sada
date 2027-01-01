@@ -220,7 +220,7 @@ function TunerRequest({ r, reload }: { r: any; reload: () => Promise<void> }) {
       {r.customer && <p className="text-sm">{r.customer.name} <a className="text-emerald-700 underline" href={`tel:${r.customer.phone}`}>{r.customer.phone}</a></p>}
       {p && <p className="text-sm">{p.title} : <strong>{mad(p.final ?? p.approved ?? p.quote)}</strong></p>}
       {form ? (
-        <form onSubmit={submit} className="space-y-3 border-t pt-3">
+        <form onSubmit={submit} className="space-y-3 border-t border-slate-200 pt-3">
           <Field label={form === 'rdv' ? 'Objet du rendez-vous' : 'Titre'} value={f.title} onChange={set('title')} required minLength={3} maxLength={200} />
           {form === 'quote' && <><Field label="Travaux prévus" value={f.description} onChange={set('description')} rows={3} required maxLength={3000} />
             <div className="grid grid-cols-2 gap-3"><Field label="Prix total (MAD)" value={f.amount} onChange={set('amount')} required inputMode="decimal" pattern="\d+([.,]\d{1,2})?" /><Field label="Délai (jours)" value={f.days} onChange={set('days')} required type="number" min={1} max={365} /></div></>}
@@ -234,7 +234,7 @@ function TunerRequest({ r, reload }: { r: any; reload: () => Promise<void> }) {
         <div className="flex flex-wrap gap-2">
           {r.status === 'available' && <Button size="sm" onClick={() => setForm('quote')}>Envoyer un devis</Button>}
           {['quoted', 'in_progress'].includes(r.status) && <Button size="sm" variant="secondary" onClick={() => setForm('rdv')}>Proposer un rendez-vous</Button>}
-          {next.length > 0 && <select aria-label="Étape suivante" value="" disabled={act.busy} onChange={(e) => { const s = e.target.value; if (s && (s !== 'completed' || confirm('Projet terminé et payé ?'))) void step(s); }} className="rounded-xl border px-3 py-1.5 text-sm">
+          {next.length > 0 && <select aria-label="Étape suivante" value="" disabled={act.busy} onChange={(e) => { const s = e.target.value; if (s && (s !== 'completed' || confirm('Projet terminé et payé ?'))) void step(s); }} className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm">
             <option value="">Étape suivante…</option>{next.map((s) => <option key={s} value={s}>{STEP[s]}</option>)}</select>}
           {r.status === 'completed' && <Button size="sm" variant="secondary" onClick={() => setForm('photos')}>Ajouter aux réalisations</Button>}
         </div></>)}

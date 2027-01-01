@@ -71,11 +71,11 @@ export function ExpertThreadScreen() {
   const open = d && (d.status === 'active' || (d.status === 'open' && client));
   return (
     <Page><State of={t}>
-      <Card className="space-y-2 p-4"><div className="flex justify-between gap-3"><p className="font-semibold">{d?.vehicle_summary}</p><Pill tone={d?.status === 'active' ? 'emerald' : 'amber'}>{STATUS[d?.status]}</Pill></div>
+      <Card className="space-y-2 p-4"><div className="flex justify-between gap-3"><p className="font-semibold">{d?.vehicle_summary}</p><Pill tone={d?.status === 'active' ? 'emerald' : d?.status === 'open' ? 'amber' : 'slate'}>{STATUS[d?.status]}</Pill></div>
         <p className="whitespace-pre-line text-sm">{d?.subject}</p>{d?.expert && client && <p className="text-sm text-slate-600">{d.expert.name}, {d.expert.city}</p>}
         {d?.ai_summary && <details className="text-sm text-slate-600"><summary>Diagnostic IFIX AI, non confirmé</summary><ul className="mt-2 list-disc pl-5">{[...d.ai_summary.symptoms_reported, ...d.ai_summary.possible_causes_unconfirmed.map((c: string) => `Cause possible : ${c}`)].map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></details>}</Card>
       <div className="space-y-3" aria-live="polite">{t.data?.messages.map((m: any) => (
-        <div key={m.id} className={`w-fit max-w-[88%] rounded-2xl px-4 py-3 text-sm ${m.mine ? 'ml-auto bg-emerald-600 text-white' : 'border bg-white'}`}>
+        <div key={m.id} className={`w-fit max-w-[88%] rounded-2xl px-4 py-3 text-sm ${m.mine ? 'ml-auto bg-emerald-600 text-white' : 'border border-slate-200 bg-white'}`}>
           {m.has_audio ? <VoiceNote path={`/api/v1/experts/messages/${m.id}/audio`} /> : <p className="whitespace-pre-line">{m.content}</p>}
           <p className={`mt-1 text-xs ${m.mine ? 'text-emerald-100' : 'text-slate-400'}`}>{date(m.created_at)}</p></div>))}<div ref={end} /></div>
       <Err error={act.error} />
@@ -83,7 +83,7 @@ export function ExpertThreadScreen() {
         <textarea aria-label="Votre message" rows={2} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
         <Recorder disabled={act.busy} onError={act.setError} onDone={(b) => { void post('voice', voiceForm(b)); }} />
         <Button type="submit" aria-label="Envoyer" loading={act.busy} disabled={!text.trim()}><Send className="h-5 w-5" /></Button></form> : <p className="text-center text-sm text-slate-500">Cette conversation est terminée.</p>}
-      {open && client && <div className="flex flex-wrap items-center gap-1 border-t pt-3 text-sm">
+      {open && client && <div className="flex flex-wrap items-center gap-1 border-t border-slate-200 pt-3 text-sm">
         {d.status === 'active' && <>Votre note : {[1, 2, 3, 4, 5].map((n) => <button key={n} aria-label={`${n} sur 5`} aria-pressed={rating === n} onClick={() => setRating(n)} className={`p-1.5 text-lg ${rating && n <= rating ? 'text-amber-500' : 'text-slate-300'}`}>★</button>)}</>}
         <Button size="sm" variant="ghost" disabled={act.busy} onClick={() => confirm(d.status === 'open' ? 'Annuler votre question ? Elle sera rendue à votre pack.' : 'Terminer cette conversation ?') && post('close', { rating })}>{d.status === 'open' ? 'Annuler ma question' : 'Terminer'}</Button></div>}
     </State></Page>

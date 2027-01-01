@@ -50,7 +50,7 @@ export function IfixScreen() {
         {canSpeak() && <button onClick={() => { if (aloud) speechSynthesis.cancel(); setAloud(!aloud); }} aria-pressed={aloud} className="flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-sm">{aloud ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}Lire à voix haute</button>}
       </div>
       {msgs.length > 0 && <div className="space-y-3" aria-live="polite">{msgs.map((m, i) => (
-        <div key={i} className={`max-w-[88%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed ${m.role === 'user' ? 'ml-auto bg-emerald-600 text-white' : 'border bg-white'}`}>{m.content}</div>))}<div ref={end} /></div>}
+        <div key={i} className={`max-w-[88%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed ${m.role === 'user' ? 'ml-auto bg-emerald-600 text-white' : 'border border-slate-200 bg-white'}`}>{m.content}</div>))}<div ref={end} /></div>}
       {act.error?.status !== 402 && <Err error={act.error} />}
       {blocked && !id ? <Card className="space-y-3 p-5 text-sm"><p>Vous avez utilisé vos diagnostics.</p>{isModuleOn('packs') && <Button onClick={() => navigate('/packs')}>Voir les packs</Button>}</Card> : (
         <form onSubmit={send} className="space-y-3">
@@ -69,7 +69,7 @@ export function IfixScreen() {
       </div>}
       <p className="text-xs text-slate-500">IFIX AI donne des pistes, pas un diagnostic certain. Freins, direction, fumée ou fuite de carburant : arrêtez-vous et appelez un professionnel.</p>
       {!id && past.data?.sessions.length > 0 && <section className="space-y-2"><h3 className="text-sm font-semibold text-slate-600">Diagnostics précédents</h3>
-        {past.data.sessions.slice(0, 10).map((s: any) => <button key={s.id} onClick={() => open(s.id)} className="flex w-full justify-between rounded-xl border bg-white px-4 py-3 text-left text-sm"><span>{s.vehicle_summary || 'Diagnostic'}</span><span className="text-slate-500">{date(s.created_at)}</span></button>)}</section>}
+        {past.data.sessions.slice(0, 10).map((s: any) => <button key={s.id} onClick={() => open(s.id)} className="flex w-full justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm"><span>{s.vehicle_summary || 'Diagnostic'}</span><span className="text-slate-500">{date(s.created_at)}</span></button>)}</section>}
     </State></Page>
   );
 }

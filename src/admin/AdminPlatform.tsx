@@ -46,7 +46,7 @@ export function PlatformControl() {
     <div className="max-w-3xl space-y-6">
       <h1 className="text-2xl font-bold">Modules et connecteurs</h1>
       <Err error={act.error} />{note && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{note}</p>}
-      <Card className="divide-y">{d.modules.map((m: any) => (
+      <Card className="divide-y divide-slate-100">{d.modules.map((m: any) => (
         <div key={m.id} className="flex items-center justify-between gap-4 p-4"><div><p className="font-medium">{m.name}</p><p className="text-sm text-slate-600">{m.description}</p></div>
           <button role="switch" aria-checked={m.on} aria-label={m.name} disabled={act.busy} onClick={() => act.run(async () => { await api(`/api/v1/admin/platform/settings/MODULE_${m.id.toUpperCase()}`, { method: 'PUT', body: { value: String(!m.on) } }); await s.reload(); })}
             className={`relative h-7 w-12 shrink-0 rounded-full transition ${m.on ? 'bg-emerald-600' : 'bg-slate-300'}`}><span className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white transition ${m.on ? 'translate-x-5' : ''}`} /></button></div>))}</Card>
