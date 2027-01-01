@@ -3,10 +3,10 @@
 ## Avant de lancer
 
 - [ ] La CI GitHub est verte (tests, puis migration et parcours complet sur PostgreSQL).
-- [ ] Compte Twilio actif, avec l'envoi de SMS vers le Maroc autorisé et un plafond de dépense.
+- [ ] Fournisseur de SMS (Twilio, ou un autre avec une API HTTP et un jeton), avec un plafond de dépense.
 - [ ] Domaine, et serveur avec les ports 80 et 443 ouverts.
 - [ ] Clés Cloudflare Turnstile.
-- [ ] Sauvegarde quotidienne de PostgreSQL, et une restauration testée.
+- [ ] Copie de `deploy/backups/` hors du serveur chaque jour, et une restauration testée.
 - [ ] Déclaration CNDP, conditions générales et politique de confidentialité relues par un juriste.
 - [ ] Au moins 5 mécaniciens inscrits et validés à Casablanca.
 
@@ -28,9 +28,24 @@ Une base de développement existante est à recréer : son schéma a changé.
 
 `VITE_DEMO_MODE=true` publie un site de démonstration : jamais sur le domaine de production.
 
+## Modules et connecteurs
+
+Après l'installation, tout est fermé sauf les réparations. Dans la console admin,
+**Modules et connecteurs** :
+
+1. SMS : saisissez les champs, puis « M'envoyer un SMS d'essai ». Sans SMS, seul l'admin peut se connecter.
+2. Paiement des packs : des consignes (virement, agence) suffisent. Vous confirmez chaque paiement dans
+   **Packs**. CMI ajoute la carte : faites d'abord un paiement d'essai sur leur plateforme de test.
+3. IA : facultative. Sans clé, IFIX répond avec ses guides intégrés (`app/services/car_guides.py`).
+4. Commissions, puis ouverture des modules un par un.
+
+Une valeur saisie remplace celle de `prod.env`, sans redémarrage (15 secondes, 5 minutes pour le worker).
+
+Restaurer : `docker compose --env-file prod.env exec -T db pg_restore -U tomobily -d tomobily --clean < backups/DATE.dump`
+
 ## Sécurité
 
-- **Clés :** toutes dans `deploy/prod.env`, jamais dans Git ni dans une variable `VITE_*`
+- **Clés :** dans `deploy/prod.env` ou chiffrées en base par la console admin, jamais dans Git ni dans une variable `VITE_*`
   (celles-ci sont publiques). Sauvegardez `DATA_ENCRYPTION_KEY` à part de la base : sans
   elle, les adresses et coordonnées bancaires sont illisibles.
 - **Numéros de téléphone :** non chiffrés en base, car ils servent à la connexion. Activez
@@ -49,9 +64,15 @@ Une base de développement existante est à recréer : son schéma a changé.
 3. Le paiement se fait en direct entre le client et le mécanicien. La commission (10 %) est
    enregistrée dans `wallet_balance` : elle est à facturer manuellement.
 
+4. Les vendeurs et les préparateurs encaissent eux-mêmes. Leur commission s'ajoute à leur solde.
+5. Un mécanicien expert reçoit un crédit par conversation terminée, déduit de ses commissions.
+
 ## Pas encore fait
 
-- Paiement en ligne, abonnements, crédits prépayés.
-- Photos dans les demandes, rapport d'inspection PDF.
-- Boutique de pièces, tuning, IFIX AI, flottes.
-- Suppression de compte en libre-service.
+- Paiement en ligne des réparations et des commandes ; renouvellement automatique des packs.
+- Notifications push des applications ; achats intégrés Apple et Google.
+- Tri des mécaniciens par ville : lancez une ville à la fois.
+- Photos dans les demandes de réparation, rapport d'inspection PDF, flottes.
+- Alerte en cas de panne ; double authentification obligatoire pour l'admin.
+
+Applications : [APPLICATIONS_MOBILES.md](APPLICATIONS_MOBILES.md)

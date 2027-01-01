@@ -357,6 +357,7 @@ def test_conversation_sans_expert_rendue_au_client():
 def test_partenariat_mecanicien_vendeur(monkeypatch):
     v, m = pro("0613000050", "seller", "Pièces Rif"), mechanic("0613000051", "Garage Rif")
     approve(v)
+    autre = otp_login("0613000053", "customer", "Hors partenariat")
     monkeypatch.setattr(settings, "DEMO_MODE", False)  # sans la derogation de demonstration
     assert client.get(f"{V}/partnerships/discover", headers=v).status_code == 403
     buy(v, "seller-business")
@@ -378,7 +379,6 @@ def test_partenariat_mecanicien_vendeur(monkeypatch):
     ok(client.put(remise, headers=v, json={"percent": 10}))
     panier = {"items": [{"product_id": p["id"], "quantity": 1}], "delivery_mode": "pickup"}
     assert ok(client.post(f"{V}/store/orders/quote", headers=m, json=panier))["total"] == 90000
-    autre = otp_login("0613000053", "customer", "Hors partenariat")
     assert ok(client.post(f"{V}/store/orders/quote", headers=autre, json=panier))["total"] == 100000
 
 
