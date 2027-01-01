@@ -21,10 +21,9 @@ export const CustomerPersonalInfo: React.FC = () => {
 
   useEffect(() => {
     let alive = true;
-    portalApi<{ user: any }>('/api/v1/users/me')
-      .then((d) => {
+    portalApi<any>('/api/v1/users/me')
+      .then((u) => {
         if (!alive) return;
-        const u = d.user || {};
         setForm({
           full_name: u.full_name || user?.full_name || '',
           first_name: u.first_name || '', last_name: u.last_name || '',

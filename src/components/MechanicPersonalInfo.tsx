@@ -37,7 +37,7 @@ export const MechanicPersonalInfo: React.FC = () => {
     const v = stored.value;
     setAvatar(v.avatar);
     setProfile((p) => ({ ...p, fullName: v.name, bio: v.bio, address: v.address, city: v.city, yearsExperience: v.yearsExperience, languages: v.languages }));
-    portalApi('/api/v1/users/me').then(({ user: u }) => setProfile((p) => ({ ...p, email: u.email ?? '' }))).catch(() => undefined);
+    portalApi('/api/v1/users/me').then((u) => setProfile((p) => ({ ...p, email: u.email ?? '' }))).catch(() => undefined);
   }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeAvatar = async (file?: File) => {
     if (!file) return;

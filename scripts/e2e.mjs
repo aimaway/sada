@@ -247,6 +247,16 @@ try {
   await client.goto(`${BASE}/discover`);
   await client.getByText('Dès 200 MAD').waitFor();
 
+  await client.goto(`${BASE}/customer/profile/info`);
+  await client.waitForFunction(() => [...document.querySelectorAll('input')].some((i) => i.value.includes('613000002')));
+  await tuner.goto(`${BASE}/tuner/profile-edit`);
+  await tuner.waitForResponse((r) => r.url().includes('/users/me'));
+  await tuner.locator('input[type=email]').fill('atelier@example.com');
+  await tuner.getByRole('button', { name: 'Sauvegarder les modifications' }).click();
+  await tuner.waitForURL('**/tuner/portal');
+  await tuner.goto(`${BASE}/tuner/profile-edit`);
+  await tuner.waitForFunction(() => document.querySelector('input[type=email]')?.value === 'atelier@example.com');
+
   // Chaque entrée du menu des quatre profils : vraie page, sans erreur ni débordement.
   const walk = async (p, from) => {
     await p.goto(BASE + from, { waitUntil: 'networkidle' });

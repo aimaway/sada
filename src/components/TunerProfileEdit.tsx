@@ -67,6 +67,7 @@ export const TunerProfileEdit: React.FC = () => {
     const v = stored.value;
     setProfile((p) => ({ ...p, name: v.name, phone: user?.phone ?? '', email: '', description: v.bio, address: v.address, city: v.city, serviceRadius: v.serviceRadius, yearsExperience: v.yearsExperience, languages: v.languages }));
     setSpecialties(v.specialties); setEquipment(v.equipment); setCertificates(v.certificates.map((c) => ({ ...c, verified: false })) as any); setAvatar(v.avatar);
+    portalApi('/api/v1/users/me').then((u) => setProfile((p) => ({ ...p, email: u.email ?? '' }))).catch(() => undefined);
   }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeAvatar = async (file?: File) => {
     if (!file) return;
@@ -78,6 +79,7 @@ export const TunerProfileEdit: React.FC = () => {
       const ok = await stored.save({ name: profile.name, bio: profile.description, address: profile.address, city: profile.city, avatar, yearsExperience: profile.yearsExperience, languages: profile.languages, serviceRadius: profile.serviceRadius,
         specialties, equipment, certificates: certificates.map((c: any) => ({ id: c.id, name: c.name, issuer: c.issuer, date: c.date || null })) });
       if (!ok) return;
+      try { await portalApi('/api/v1/users/me', { method: 'PATCH', body: { email: profile.email.trim() || null } }); } catch (e: any) { toast(e.message); return; }
     }
     toast('Profil sauvegardé !');
     navigate('/tuner/dashboard');
@@ -233,6 +235,7 @@ export const TunerProfileEdit: React.FC = () => {
                   <label className="text-sm text-slate-600">Téléphone</label>
                   <input
                     type="tel"
+                    readOnly={!IS_DEMO}
                     value={profile.phone}
                     onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
                     className="w-full mt-1 p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
@@ -247,6 +250,9 @@ export const TunerProfileEdit: React.FC = () => {
                     className="w-full mt-1 p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
                   />
                 </div>
+                {!IS_DEMO && <label className="block text-sm text-slate-600">Années d'expérience
+                  <input type="number" min={0} max={70} value={profile.yearsExperience} onChange={(e) => setProfile({ ...profile, yearsExperience: Number(e.target.value) })} className="w-full mt-1 p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none" />
+                </label>}
                 <div>
                   <label className="text-sm text-slate-600">Description</label>
                   <textarea
@@ -303,8 +309,10 @@ export const TunerProfileEdit: React.FC = () => {
                 {profile.languages.map((lang, i) => (
                   <span key={i} className="px-3 py-1 bg-slate-100 text-slate-700 text-sm rounded-full">
                     {lang}
+                    {!IS_DEMO && <button aria-label={`Retirer ${lang}`} onClick={() => setProfile({ ...profile, languages: profile.languages.filter((l) => l !== lang) })} className="ml-2 text-slate-400">✕</button>}
                   </span>
                 ))}
+                {!IS_DEMO && <button onClick={addLanguage} className="px-3 py-1 text-sm font-medium text-red-600">+ Ajouter</button>}
               </div>
             </div>
           </div>
