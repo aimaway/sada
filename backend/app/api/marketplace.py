@@ -15,6 +15,7 @@ from app.core.rate_limit import hit
 from app.core.rbac import get_current_user, require_role
 from app.models import (User, UserRole, ProviderProfile, ProviderType, ServiceRequest, Offer, Job,
                         JobStatus, Review)
+from app.services import sections
 from app.services.alerts import alert
 
 router = APIRouter(prefix="/api/v1/marketplace", tags=["marketplace"])
@@ -228,9 +229,8 @@ def create_request(body: CreateRequestBody, tasks: BackgroundTasks, db: Session 
     db.execute(_text(f"UPDATE service_requests SET {sets} WHERE id = :rid"),
                {**ext, "rid": req.id})
     recipients = (db.query(User).join(ProviderProfile, ProviderProfile.user_id == User.id)
-                  .filter(ProviderProfile.id.in_(eligible), User.status == "active")
-                  .limit(MAX_ALERTED_PROVIDERS).all()) if eligible else []
-    for u in recipients:
+                  .filter(ProviderProfile.id.in_(eligible), User.status == "active").all()) if eligible else []
+    for u in sections.reachable(db, recipients, body.urgency == "urgent")[:MAX_ALERTED_PROVIDERS]:
         alert(db, tasks, u, "request_new", "Nouvelle demande",
               "Une demande correspond à vos services. Répondez vite.", "/mechanic/inbox")
     db.commit()

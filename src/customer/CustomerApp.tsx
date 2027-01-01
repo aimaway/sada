@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { PhoneLogin } from '../shared/PhoneLogin';
 import { IS_DEMO } from '../shared/runtime';
+import { LiveHistory } from '../live/Client';
 import { Button, Card, Avatar, StarRating, PriceDisplay, CountdownTimer, EmptyState } from '../shared/components';
 import { ArrowLeft, Plus, MapPin, Camera, Clock, Star, MessageCircle, Phone, Navigation, CheckCircle2, XCircle, Wrench, Car, ShoppingBag, Bell, AlertTriangle } from 'lucide-react';
 
@@ -262,6 +263,10 @@ export function CustomerRate() {
 }
 
 export function CustomerHistory() {
+  return IS_DEMO ? <DemoCustomerHistory /> : <LiveHistory />;
+}
+
+function DemoCustomerHistory() {
   const navigate = useNavigate();
   return (
     <div className="min-h-screen bg-slate-50 p-4">

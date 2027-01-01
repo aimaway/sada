@@ -35,8 +35,6 @@ class Settings(BaseSettings):
     TURNSTILE_SECRET_KEY: str = ""
     RATE_LIMIT_PER_MINUTE: int = 600
     SMS_DAILY_LIMIT: int = 500  # plafond global : borne la facture en cas d'abus
-    # Modules sans ecran public (boutique, tuning, partenariats, IFIX AI) : fermes en production.
-    ENABLE_UNRELEASED_API: bool = False
 
     UPLOAD_DIR: str = "./uploads"
 
@@ -62,9 +60,11 @@ class Settings(BaseSettings):
     FIREBASE_SERVER_KEY: str = ""
     FIREBASE_PROJECT_ID: str = ""
 
-    # Paiement (non branche)
-    CMI_API_KEY: str = ""
+    # Paiement des packs
+    PAYMENT_INSTRUCTIONS: str = ""
     CMI_MERCHANT_ID: str = ""
+    CMI_STORE_KEY: str = ""
+    CMI_GATEWAY_URL: str = ""
     ORANGE_MONEY_API_KEY: str = ""
     ORANGE_MONEY_MERCHANT_ID: str = ""
     INWI_MONEY_API_KEY: str = ""
@@ -73,13 +73,34 @@ class Settings(BaseSettings):
     AUTO_CLOSE_HOURS: int = 24
     AUTO_CLOSE_CHECK_INTERVAL_MINUTES: int = 5
     JOB_COMMISSION_PERCENT: int = 10
-    # Commission boutique : non prelevee tant qu'elle n'est pas configuree.
-    COMMISSION_RATE_PERCENT: Optional[float] = None
+    COMMISSION_RATE_PERCENT: Optional[float] = 5.0  # boutique ; None : aucune commission
+    TUNING_COMMISSION_PERCENT: int = 10
+    EXPERT_FEE_CENTIMES: int = 2500
+
+    # Modules : ouverts en developpement, fermes en production tant que l'admin
+    # ne les active pas dans sa console (app/core/platform.py).
+    MODULE_STORE: Optional[bool] = None
+    MODULE_TUNING: Optional[bool] = None
+    MODULE_PARTNERSHIPS: Optional[bool] = None
+    MODULE_PACKS: Optional[bool] = None
+    MODULE_IFIX: Optional[bool] = None
+
+    SUPPORT_PHONE: str = ""
+    SUPPORT_EMAIL: str = ""
+
+    # Autre fournisseur SMS (POST JSON avec un jeton Bearer)
+    SMS_HTTP_URL: str = ""
+    SMS_HTTP_TOKEN: str = ""
+    SMS_HTTP_TO_FIELD: str = "to"
+    SMS_HTTP_TEXT_FIELD: str = "message"
+    SMS_HTTP_SENDER_FIELD: str = ""
+    SMS_SENDER: str = "TomoBily"
 
     # IFIX AI (moteur de regles local si aucune cle)
     IFIX_LLM_API_KEY: str = ""
     IFIX_LLM_BASE_URL: str = "https://api.openai.com/v1"
     IFIX_LLM_MODEL: str = "gpt-4o-mini"
+    IFIX_TRANSCRIBE_MODEL: str = ""
     IFIX_LLM_ENABLED: bool = True
 
     class Config:
@@ -116,8 +137,7 @@ class Settings(BaseSettings):
             erreurs.append("DEBUG doit etre desactive")
         if self.DATABASE_URL.startswith("sqlite"):
             erreurs.append("DATABASE_URL doit pointer vers PostgreSQL")
-        if not (self.TWILIO_ACCOUNT_SID and self.TWILIO_AUTH_TOKEN and self.TWILIO_PHONE_NUMBER):
-            erreurs.append("les identifiants Twilio sont requis pour la connexion par SMS")
+        # Le SMS se branche dans la console admin : sans lui, la connexion par telephone repond 502.
         if erreurs:
             raise ValueError("Configuration de production refusee : " + " ; ".join(erreurs))
         return self

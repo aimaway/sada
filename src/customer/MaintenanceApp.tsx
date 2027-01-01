@@ -1,10 +1,16 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { LiveMaintenance } from '../live/Client';
 import { useApp } from '../shared/context';
 import { Card, Button } from '../shared/components';
 import { ArrowLeft } from 'lucide-react';
 
 export function MaintenanceDashboard() {
+  return IS_DEMO ? <DemoMaintenance /> : <LiveMaintenance />;
+}
+
+function DemoMaintenance() {
   const { language } = useApp();
   const navigate = useNavigate();
   return (

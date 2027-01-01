@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { portalApi } from '../shared/apiClient';
+import { useToast } from '../shared/notify';
+import { IS_DEMO } from '../shared/runtime';
+import { useRemote, utc } from '../shared/section';
+import { PrivateViewer, privateImage } from '../live/PrivateImage';
 import { ArrowLeft, FileText, Upload, CheckCircle2, AlertCircle, Shield, Clock } from 'lucide-react';
 
 export const MechanicVerification: React.FC = () => {
@@ -47,6 +52,24 @@ export const MechanicVerification: React.FC = () => {
       fileUrl: null,
     },
   ]);
+
+  const toast = useToast();
+  const files = useRemote<any[]>('/api/v1/me/files', [], (r) => r.items);
+  const [viewing, setViewing] = useState<string | null>(null);
+  useEffect(() => {
+    if (IS_DEMO || !files.data) return;
+    // La pièce la plus récente de chaque type compte.
+    setDocuments((docs) => docs.map((d) => {
+      const f = files.data!.find((x) => x.kind === d.type);
+      return { ...d, status: f ? f.status : 'not_uploaded', uploadedAt: f ? utc(f.created_at) : null, fileUrl: f ? String(f.id) : null, note: f?.note } as any;
+    }));
+  }, [files.data]);
+  const upload = async (kind: string, file?: File) => {
+    if (!file) return;
+    const data = new FormData(); data.append('kind', kind); data.append('file', file);
+    try { await portalApi('/api/v1/me/files', { method: 'POST', body: data }); toast('Document envoyé.'); await files.reload(); } catch (e: any) { toast(e.message); }
+  };
+  const view = async (id: string) => { try { setViewing(await privateImage(id)); } catch (e: any) { toast(e.message); } };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -140,11 +163,12 @@ export const MechanicVerification: React.FC = () => {
                 </div>
               </div>
 
+              {(doc as any).note && <p className="mb-2 text-sm text-red-700">{(doc as any).note}</p>}
               {doc.status === 'not_uploaded' || doc.status === 'rejected' ? (
-                <button className="w-full py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 flex items-center justify-center gap-2">
+                <label className="cursor-pointer w-full py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 flex items-center justify-center gap-2">
                   <Upload className="w-4 h-4" />
                   {doc.status === 'rejected' ? 'Ré-uploadé' : 'Uploader'}
-                </button>
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { void upload(doc.type, e.target.files?.[0]); e.target.value = ''; }} /></label>
               ) : doc.status === 'pending' ? (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
                   <p className="text-xs text-amber-700">
@@ -153,12 +177,8 @@ export const MechanicVerification: React.FC = () => {
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <button className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200">
-                    Voir
-                  </button>
-                  <button className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200">
-                    Remplacer
-                  </button>
+                  <button onClick={() => !IS_DEMO && doc.fileUrl && void view(doc.fileUrl)} className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200">Voir</button>
+                  <label className="cursor-pointer text-center flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200">Remplacer<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { void upload(doc.type, e.target.files?.[0]); e.target.value = ''; }} /></label>
                 </div>
               )}
             </div>
@@ -208,6 +228,7 @@ export const MechanicVerification: React.FC = () => {
           </div>
         </div>
       </div>
+      {viewing && <PrivateViewer src={viewing} close={() => setViewing(null)} />}
     </div>
   );
 };

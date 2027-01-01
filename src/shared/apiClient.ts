@@ -30,9 +30,10 @@ export async function portalApi<T = any>(path: string, opts: { method?: string; 
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method: opts.method || 'GET',
-      headers: WEB_HEADERS,
+      // Fichier : le navigateur fixe lui-même le Content-Type du formulaire.
+      headers: opts.body instanceof FormData ? { 'X-Requested-With': WEB_HEADERS['X-Requested-With'] } : WEB_HEADERS,
       credentials: 'include',
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.body instanceof FormData ? opts.body : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   } catch (e) {
     networkError = e; // TypeError: Failed to fetch — backend down

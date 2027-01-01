@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useNotificationPrefs } from '../live/notifications';
 import { ArrowLeft, Bell, MessageCircle, Mail, Smartphone } from 'lucide-react';
 
 export const TunerNotifications: React.FC = () => {
@@ -22,11 +24,19 @@ export const TunerNotifications: React.FC = () => {
     whatsapp: true,
   });
 
+  const [quiet, setQuiet] = useState({ enabled: true, from: '22:00', to: '08:00' });
+  const prefs = useNotificationPrefs((f, q) => {
+    setNotifications((n) => Object.fromEntries(Object.keys(n).map((k) => [k, f[k]])) as typeof n);
+    setChannels((c) => Object.fromEntries(Object.keys(c).map((k) => [k, f[k]])) as typeof c);
+    setQuiet(q);
+  }, [...Object.keys(notifications), ...Object.keys(channels)]);
+
   const handleToggle = (key: keyof typeof notifications) => {
     setNotifications({ ...notifications, [key]: !notifications[key] });
   };
 
   const handleChannelToggle = (key: keyof typeof channels) => {
+    if (!prefs.canToggle(key)) return;
     setChannels({ ...channels, [key]: !channels[key] });
   };
 
@@ -276,14 +286,14 @@ export const TunerNotifications: React.FC = () => {
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <h3 className="font-semibold text-slate-800 mb-4">Heures de tranquillité</h3>
           <p className="text-sm text-slate-600 mb-3">
-            Désactivez les notifications pendant ces heures
+            {IS_DEMO || quiet.enabled ? 'Pas de SMS entre ces heures' : 'Changez une heure pour activer le silence la nuit'}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-slate-500 mb-1 block">De</label>
               <input
                 type="time"
-                defaultValue="22:00"
+                value={quiet.from} onChange={(e) => setQuiet({ ...quiet, enabled: true, from: e.target.value })}
                 className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
               />
             </div>
@@ -291,7 +301,7 @@ export const TunerNotifications: React.FC = () => {
               <label className="text-xs text-slate-500 mb-1 block">À</label>
               <input
                 type="time"
-                defaultValue="08:00"
+                value={quiet.to} onChange={(e) => setQuiet({ ...quiet, enabled: true, to: e.target.value })}
                 className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
               />
             </div>
@@ -300,7 +310,8 @@ export const TunerNotifications: React.FC = () => {
 
         {/* Save Button */}
         <button
-          onClick={() => {
+          onClick={async () => {
+            if (!(await prefs.save({ ...notifications, ...channels }, quiet))) return;
             toast('Préférences sauvegardées !');
             navigate('/tuner/dashboard');
           }}

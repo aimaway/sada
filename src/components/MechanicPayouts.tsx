@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { settingsHome } from '../shared/runtime';
+import { useApp } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection, utc } from '../shared/section';
+import { askWallet, useWallet } from '../live/Wallet';
 import { mockMechanicData } from '../data/mockDataGlobal';
 import {
   ArrowLeft, CreditCard, Smartphone, Plus, Trash2, CheckCircle2,
@@ -10,9 +15,11 @@ import {
 export const MechanicPayouts: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
-  const wallet = mockMechanicData.wallet;
+  const { user } = useApp();
+  const remote = useWallet({ ...mockMechanicData.wallet, rate: 10, instructions: '', entries: [] });
+  const wallet = { balance: remote.data?.balance ?? 0, minBalance: IS_DEMO ? mockMechanicData.wallet.minBalance : 1000 };
 
-  const [payoutMethods, setPayoutMethods] = useState([
+  const stored = useSection<any[]>('payout_methods', [
     {
       id: 'pm1',
       type: 'bank',
@@ -27,7 +34,9 @@ export const MechanicPayouts: React.FC = () => {
       accountNumber: '+212 6XX XXX XXX',
       isDefault: false,
     },
-  ]);
+  ], [], true);
+  const payoutMethods = stored.value.map((x) => (IS_DEMO ? x : { ...x, label: x.type === 'bank' ? `Virement bancaire - ${x.bankName}` : { orange_money: 'Orange Money', inwi_money: 'inwi Money', iam: 'Maroc Telecom' }[x.type as string] }));
+  const setPayoutMethods = (rows: any[]) => stored.set(IS_DEMO ? rows : rows.map(({ id, type, bankName, accountNumber, isDefault }) => ({ id, type, bankName: bankName ?? '', accountNumber, isDefault })));
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [newMethod, setNewMethod] = useState({
@@ -37,7 +46,7 @@ export const MechanicPayouts: React.FC = () => {
     phone: '',
   });
 
-  const [payoutHistory] = useState([
+  const payoutHistory = !IS_DEMO ? (remote.data?.entries ?? []).filter((e) => e.kind === 'payout').map((e) => ({ id: String(e.id), date: utc(e.created_at), amount: -e.amount, method: e.method ?? '', status: e.status })) : ([
     {
       id: 'po1',
       date: '2024-03-15',
@@ -64,6 +73,7 @@ export const MechanicPayouts: React.FC = () => {
   const handleAddMethod = () => {
     const method = {
       id: `pm${Date.now()}`,
+      bankName: newMethod.bankName,
       type: newMethod.type,
       label: newMethod.type === 'bank'
         ? `Virement bancaire - ${newMethod.bankName}`
@@ -89,7 +99,15 @@ export const MechanicPayouts: React.FC = () => {
     }
   };
 
-  const handleRequestPayout = () => {
+  const handleRequestPayout = async () => {
+    if (!IS_DEMO) {
+      const to = payoutMethods.find((x) => x.isDefault) ?? payoutMethods[0];
+      if (!to) { toast("Ajoutez d'abord une méthode de retrait."); return; }
+      if (!confirm(`Demander le retrait de ${(wallet.balance / 100).toFixed(2)} MAD vers ${to.label} ?`)) return;
+      try { await askWallet('payout', wallet.balance, { bank: 'Virement bancaire', orange_money: 'Orange Money', inwi_money: 'inwi Money', iam: 'Maroc Telecom' }[to.type as string] ?? 'Virement'); toast('Demande envoyée.'); await remote.reload(); }
+      catch (e: any) { toast(e.message); }
+      return;
+    }
     if (wallet.balance < wallet.minBalance) {
       toast(`Solde insuffisant. Minimum requis : ${(wallet.minBalance / 100).toFixed(0)} MAD`);
       return;
@@ -103,7 +121,7 @@ export const MechanicPayouts: React.FC = () => {
       <div className="bg-white px-4 py-4 border-b border-slate-200 sticky top-0 z-10">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <button onClick={() => navigate('/mechanic/profile')} className="p-1">
+            <button onClick={() => navigate(settingsHome(user?.role))} className="p-1">
               <ArrowLeft className="w-6 h-6" />
             </button>
             <div>
@@ -130,7 +148,7 @@ export const MechanicPayouts: React.FC = () => {
             <div className="flex-1 h-2 bg-white/20 rounded-full overflow-hidden">
               <div
                 className="h-full bg-white rounded-full"
-                style={{ width: `${Math.min(100, (wallet.balance / (wallet.minBalance * 4)) * 100)}%` }}
+                style={{ width: `${Math.max(0, Math.min(100, (wallet.balance / (wallet.minBalance * 4)) * 100))}%` }}
               />
             </div>
             <span className="text-xs opacity-80">Min: {(wallet.minBalance / 100).toFixed(0)} MAD</span>
@@ -210,7 +228,7 @@ export const MechanicPayouts: React.FC = () => {
                 <div className="text-right">
                   <p className="text-sm font-bold text-slate-800">-{(payout.amount / 100).toFixed(0)} MAD</p>
                   <span className="text-xs px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full">
-                    {payout.status === 'completed' ? 'Complété' : 'En cours'}
+                    {payout.status === 'completed' || payout.status === 'done' ? 'Complété' : payout.status === 'refused' ? 'Refusé' : 'En cours'}
                   </span>
                 </div>
               </div>
@@ -225,7 +243,7 @@ export const MechanicPayouts: React.FC = () => {
             <div>
               <p className="text-sm font-semibold text-blue-800">Paiements sécurisés</p>
               <p className="text-xs text-blue-700 mt-1">
-                Tous les retraits sont traités sous 24-48h. Vos informations bancaires sont cryptées et sécurisées.
+                Chaque retrait est envoyé par notre équipe. Vos coordonnées bancaires sont chiffrées.
               </p>
             </div>
           </div>
@@ -306,7 +324,7 @@ export const MechanicPayouts: React.FC = () => {
 
                 <button
                   onClick={handleAddMethod}
-                  disabled={!newMethod.type}
+                  disabled={!newMethod.type || !(newMethod.type === 'bank' ? newMethod.bankName && newMethod.accountNumber : newMethod.phone)}
                   className="w-full py-4 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <Save className="w-5 h-5" />

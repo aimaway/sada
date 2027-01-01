@@ -5,7 +5,7 @@ import { Button } from '../shared/components';
 export function ComingSoon() {
   const navigate = useNavigate();
   const { user } = useApp();
-  const home = user?.role === 'customer' ? '/customer/offers' : user?.role === 'mechanic' ? '/mechanic/inbox' : '/';
+  const home = user?.role === 'customer' ? '/customer/home' : user?.role === 'mechanic' ? '/mechanic/home' : user ? '/notifications' : '/';
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
       <div className="max-w-md w-full text-center bg-white rounded-2xl border border-slate-200 p-8">

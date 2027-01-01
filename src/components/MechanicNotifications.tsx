@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { useNotificationPrefs } from '../live/notifications';
 import {
   ArrowLeft, Bell, MessageCircle, Mail, Smartphone, Save, CheckCircle2,
   Package, CreditCard, Star, AlertCircle, Wrench, DollarSign
@@ -33,11 +34,15 @@ export const MechanicNotifications: React.FC = () => {
     to: '08:00',
   });
 
+  const prefs = useNotificationPrefs((flags, quiet) => { setNotifications((n) => ({ ...n, ...flags })); setQuietHours(quiet); }, Object.keys(notifications));
+
   const handleToggle = (key: keyof typeof notifications) => {
+    if (!prefs.canToggle(key)) return;
     setNotifications({ ...notifications, [key]: !notifications[key] });
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!(await prefs.save(notifications, quietHours))) return;
     toast('Préférences de notifications sauvegardées !');
     navigate('/mechanic/profile');
   };

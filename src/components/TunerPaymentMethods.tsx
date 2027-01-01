@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
 import { ArrowLeft, CreditCard, Smartphone, Plus, Trash2, CheckCircle2 } from 'lucide-react';
 
 export const TunerPaymentMethods: React.FC = () => {
   const navigate = useNavigate();
-  const [paymentMethods, setPaymentMethods] = useState([
+  const stored = useSection<any[]>('payment_methods', [
     {
       id: 'pm1',
       type: 'card',
@@ -17,7 +19,10 @@ export const TunerPaymentMethods: React.FC = () => {
       label: 'Orange Money - +212 6XX XXX XXX',
       isDefault: false,
     },
-  ]);
+  ], [], true);
+  const NAMES: Record<string, string> = { cash: 'Espèces', orange_money: 'Orange Money', inwi_money: 'inwi Money', iam: 'Maroc Telecom', wafacash: 'Wafacash' };
+  const paymentMethods: any[] = stored.value.map((x) => (IS_DEMO ? x : { ...x, label: [NAMES[x.type], x.phone].filter(Boolean).join(' - ') }));
+  const setPaymentMethods = (rows: any[]) => stored.set(IS_DEMO ? rows : rows.map(({ id, type, phone, isDefault }) => ({ id, type: type === 'maroc_telecom' ? 'iam' : type, phone: phone ?? '', isDefault })));
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [newMethod, setNewMethod] = useState({
@@ -32,6 +37,7 @@ export const TunerPaymentMethods: React.FC = () => {
   const handleAddMethod = () => {
     const method = {
       id: `pm${Date.now()}`,
+      phone: newMethod.phone,
       type: newMethod.type,
       label: newMethod.type === 'card' 
         ? `${newMethod.cardName} •••• ${newMethod.cardNumber.slice(-4)}`
@@ -147,7 +153,7 @@ export const TunerPaymentMethods: React.FC = () => {
             <div>
               <p className="text-sm font-semibold text-blue-800">Paiements sécurisés</p>
               <p className="text-xs text-blue-700 mt-1">
-                Toutes vos transactions sont cryptées et sécurisées. Vos informations de paiement ne sont jamais stockées sur nos serveurs.
+                {IS_DEMO ? 'Toutes vos transactions sont cryptées et sécurisées. Vos informations de paiement ne sont jamais stockées sur nos serveurs.' : 'Ce sont vos préférences. Un numéro de carte se saisit uniquement sur la page de la banque, au moment de payer.'}
               </p>
             </div>
           </div>
@@ -181,7 +187,7 @@ export const TunerPaymentMethods: React.FC = () => {
                     className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
                   >
                     <option value="">Sélectionner une méthode</option>
-                    <option value="card">Carte bancaire</option>
+                    {IS_DEMO ? <option value="card">Carte bancaire</option> : <option value="cash">Espèces</option>}
                     <option value="orange_money">Orange Money</option>
                     <option value="inwi_money">inwi Money</option>
                     <option value="maroc_telecom">Maroc Telecom</option>
@@ -253,7 +259,7 @@ export const TunerPaymentMethods: React.FC = () => {
 
                 <button
                   onClick={handleAddMethod}
-                  disabled={!newMethod.type || (newMethod.type === 'card' && (!newMethod.cardNumber || !newMethod.cardName || !newMethod.expiry || !newMethod.cvv)) || (newMethod.type !== 'card' && !newMethod.phone)}
+                  disabled={!newMethod.type || (newMethod.type === 'card' && (!newMethod.cardNumber || !newMethod.cardName || !newMethod.expiry || !newMethod.cvv)) || (newMethod.type !== 'card' && newMethod.type !== 'cash' && !newMethod.phone)}
                   className="w-full py-4 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Ajouter la méthode

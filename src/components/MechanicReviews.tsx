@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { portalApi } from '../shared/apiClient';
+import { useToast } from '../shared/notify';
+import { IS_DEMO } from '../shared/runtime';
+import { useRemote, utc } from '../shared/section';
+import { categoryLabel } from '../ifix/marketApi';
 import {
   ArrowLeft, Star, MessageCircle, ThumbsUp, ThumbsDown, Calendar,
   Wrench, CheckCircle2, TrendingUp
@@ -10,7 +15,14 @@ export const MechanicReviews: React.FC = () => {
   const [filter, setFilter] = useState<'all' | '5' | '4' | '3' | '2' | '1'>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'rating'>('recent');
 
-  const reviews = [
+  const toast = useToast();
+  const remote = useRemote<any[]>('/api/v1/me/reviews', [], (r) => r.items.map((x: any) => ({ id: String(x.id), customer: x.customer, rating: x.rating, comment: x.comment, date: utc(x.created_at), service: categoryLabel(String(x.category_id ?? '')), helpful: 0, responded: !!x.reply, reply: x.reply })));
+  const answer = async (id: string) => {
+    const reply = prompt('Votre réponse, visible par le client :')?.trim();
+    if (!reply) return;
+    try { await portalApi(`/api/v1/me/reviews/${id}/reply`, { method: 'POST', body: { reply } }); await remote.reload(); } catch (e: any) { toast(e.message); }
+  };
+  const reviews: any[] = !IS_DEMO ? remote.data ?? [] : [
     {
       id: 'r1',
       customer: 'Amine K.',
@@ -65,11 +77,11 @@ export const MechanicReviews: React.FC = () => {
     return b.rating - a.rating;
   });
 
-  const averageRating = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
+  const averageRating = reviews.reduce((sum, r) => sum + r.rating, 0) / (reviews.length || 1);
   const ratingDistribution = [5, 4, 3, 2, 1].map(rating => ({
     rating,
     count: reviews.filter(r => r.rating === rating).length,
-    percentage: (reviews.filter(r => r.rating === rating).length / reviews.length) * 100,
+    percentage: (reviews.filter(r => r.rating === rating).length / (reviews.length || 1)) * 100,
   }));
 
   return (
@@ -165,6 +177,7 @@ export const MechanicReviews: React.FC = () => {
 
         {/* Reviews List */}
         <div className="space-y-3">
+          {sortedReviews.length === 0 && <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Aucun avis pour le moment.</p>}
           {sortedReviews.map((review) => (
             <div key={review.id} className="bg-white rounded-2xl p-4 border border-slate-200">
               <div className="flex items-start justify-between mb-2">
@@ -198,12 +211,12 @@ export const MechanicReviews: React.FC = () => {
               <p className="text-sm text-slate-700 mb-3">{review.comment}</p>
 
               <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                {IS_DEMO ? <div className="flex items-center gap-2 text-xs text-slate-500">
                   <ThumbsUp className="w-3 h-3" />
                   <span>{review.helpful} personnes ont trouvé cet avis utile</span>
-                </div>
+                </div> : <p className="text-xs text-slate-500">{review.reply && `Votre réponse : ${review.reply}`}</p>}
                 {!review.responded && (
-                  <button className="text-xs text-blue-600 font-medium hover:text-blue-700">
+                  <button onClick={() => void answer(review.id)} className="text-xs text-blue-600 font-medium hover:text-blue-700">
                     Répondre
                   </button>
                 )}
@@ -226,7 +239,7 @@ export const MechanicReviews: React.FC = () => {
                 <div>
                   <p className="text-xs text-blue-700">Taux de réponse</p>
                   <p className="text-lg font-bold text-blue-900">
-                    {Math.round((reviews.filter(r => r.responded).length / reviews.length) * 100)}%
+                    {Math.round((reviews.filter(r => r.responded).length / (reviews.length || 1)) * 100)}%
                   </p>
                 </div>
               </div>

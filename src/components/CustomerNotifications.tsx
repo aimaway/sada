@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { settingsHome } from '../shared/runtime';
+import { useApp } from '../shared/context';
+import { useNotificationPrefs } from '../live/notifications';
 import {
   ArrowLeft, Bell, MessageCircle, Mail, Smartphone, Save, CheckCircle2,
   Package, CreditCard, Star, AlertCircle, Wrench
@@ -9,6 +12,7 @@ import {
 export const CustomerNotifications: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
+  const { user } = useApp();
   const [notifications, setNotifications] = useState({
     // Types de notifications
     bookingUpdates: true,
@@ -33,13 +37,17 @@ export const CustomerNotifications: React.FC = () => {
     to: '08:00',
   });
 
+  const prefs = useNotificationPrefs((flags, quiet) => { setNotifications((n) => ({ ...n, ...flags })); setQuietHours(quiet); }, Object.keys(notifications));
+
   const handleToggle = (key: keyof typeof notifications) => {
+    if (!prefs.canToggle(key)) return;
     setNotifications({ ...notifications, [key]: !notifications[key] });
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (!(await prefs.save(notifications, quietHours))) return;
     toast('Préférences de notifications sauvegardées !');
-    navigate('/customer/profile');
+    navigate(settingsHome(user?.role));
   };
 
   return (
@@ -48,7 +56,7 @@ export const CustomerNotifications: React.FC = () => {
       <div className="bg-white px-4 py-4 border-b border-slate-200 sticky top-0 z-10">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <button onClick={() => navigate('/customer/profile')} className="p-1">
+            <button onClick={() => navigate(settingsHome(user?.role))} className="p-1">
               <ArrowLeft className="w-6 h-6" />
             </button>
             <div>

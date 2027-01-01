@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { settingsHome } from '../shared/runtime';
+import { useApp } from '../shared/context';
+import { getSupport, IS_DEMO } from '../shared/runtime';
+import { ANSWERS } from '../live/answers';
 import {
   ArrowLeft, HelpCircle, Search, MessageCircle, Phone, Mail, FileText,
   ChevronRight, Star, ThumbsUp, ThumbsDown, Send
@@ -9,7 +13,12 @@ import {
 export const CustomerHelp: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
+  const { user } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
+  const [opened, setOpened] = useState<string | null>(null);
+  const support = getSupport();
+  const phone = IS_DEMO ? '+212 522 000 000' : support.phone;
+  const email = IS_DEMO ? 'support@tomobily.app' : support.email;
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
   const categories = [
@@ -88,7 +97,7 @@ export const CustomerHelp: React.FC = () => {
       {/* Header */}
       <div className="bg-white px-4 py-4 border-b border-slate-200 sticky top-0 z-10">
         <div className="flex items-center gap-3 mb-4">
-          <button onClick={() => navigate('/customer/profile')} className="p-1">
+          <button onClick={() => navigate(settingsHome(user?.role))} className="p-1">
             <ArrowLeft className="w-6 h-6" />
           </button>
           <div>
@@ -117,6 +126,7 @@ export const CustomerHelp: React.FC = () => {
             <div>
               <h2 className="text-sm font-semibold text-slate-700 mb-3">Catégories</h2>
               <div className="grid grid-cols-2 gap-3">
+                {!IS_DEMO && searchQuery.trim().length > 1 && <div className="col-span-full space-y-2">{Object.entries(ANSWERS).filter(([q, a]) => `${q} ${a}`.toLowerCase().includes(searchQuery.trim().toLowerCase())).map(([q, a]) => <div key={q} className="rounded-2xl border border-slate-200 bg-white p-4 text-sm"><p className="font-medium">{q}</p><p className="mt-1 text-slate-600">{a}</p></div>)}</div>}
                 {categories.map((category) => (
                   <button
                     key={category.id}
@@ -135,7 +145,7 @@ export const CustomerHelp: React.FC = () => {
             <div>
               <h2 className="text-sm font-semibold text-slate-700 mb-3">Besoin d'aide supplémentaire ?</h2>
               <div className="space-y-2">
-                <button
+                {IS_DEMO && <button
                   onClick={() => navigate('/customer/profile/contact')}
                   className="w-full bg-white rounded-2xl p-4 border border-slate-200 hover:border-emerald-500 transition-all flex items-center gap-3"
                 >
@@ -147,10 +157,10 @@ export const CustomerHelp: React.FC = () => {
                     <p className="text-xs text-slate-500">Réponse en moins de 5 minutes</p>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-400" />
-                </button>
+                </button>}
 
-                <button
-                  onClick={() => window.open('tel:+212522000000')}
+                {phone && <button
+                  onClick={() => window.open(`tel:${phone.replace(/\s/g, '')}`, '_self')}
                   className="w-full bg-white rounded-2xl p-4 border border-slate-200 hover:border-emerald-500 transition-all flex items-center gap-3"
                 >
                   <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
@@ -158,13 +168,13 @@ export const CustomerHelp: React.FC = () => {
                   </div>
                   <div className="flex-1 text-left">
                     <p className="text-sm font-medium text-slate-800">Appeler le support</p>
-                    <p className="text-xs text-slate-500">+212 522 000 000</p>
+                    <p className="text-xs text-slate-500">{phone}</p>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-400" />
-                </button>
+                </button>}
 
-                <button
-                  onClick={() => window.open('mailto:support@tomobily.app')}
+                {email && <button
+                  onClick={() => window.open(`mailto:${email}`, '_self')}
                   className="w-full bg-white rounded-2xl p-4 border border-slate-200 hover:border-emerald-500 transition-all flex items-center gap-3"
                 >
                   <div className="w-10 h-10 bg-purple-100 rounded-full flex items-center justify-center">
@@ -172,10 +182,10 @@ export const CustomerHelp: React.FC = () => {
                   </div>
                   <div className="flex-1 text-left">
                     <p className="text-sm font-medium text-slate-800">Envoyer un email</p>
-                    <p className="text-xs text-slate-500">support@tomobily.app</p>
+                    <p className="text-xs text-slate-500">{email}</p>
                   </div>
                   <ChevronRight className="w-5 h-5 text-slate-400" />
-                </button>
+                </button>}
               </div>
             </div>
           </>
@@ -199,7 +209,8 @@ export const CustomerHelp: React.FC = () => {
               {selectedCategoryData?.questions.map((question, index) => (
                 <button
                   key={index}
-                  onClick={() => toast(`Réponse à : ${question}\n\n(Cette fonctionnalité sera implémentée avec le backend)`)}
+                  onClick={() => (IS_DEMO ? toast(`Réponse à : ${question}`) : setOpened(opened === question ? null : question))}
+                aria-expanded={opened === question}
                   className="w-full bg-white rounded-2xl p-4 border border-slate-200 hover:border-emerald-500 transition-all text-left"
                 >
                   <div className="flex items-start gap-3">
@@ -208,7 +219,7 @@ export const CustomerHelp: React.FC = () => {
                     </div>
                     <div className="flex-1">
                       <p className="text-sm font-medium text-slate-800">{question}</p>
-                      <p className="text-xs text-slate-500 mt-1">Cliquer pour voir la réponse</p>
+                      <p className="text-xs text-slate-500 mt-1">{!IS_DEMO && opened === question ? ANSWERS[question] : 'Cliquer pour voir la réponse'}</p>
                     </div>
                     <ChevronRight className="w-5 h-5 text-slate-400 flex-shrink-0" />
                   </div>
@@ -217,7 +228,7 @@ export const CustomerHelp: React.FC = () => {
             </div>
 
             {/* Was this helpful? */}
-            <div className="bg-white rounded-2xl p-4 border border-slate-200">
+            {IS_DEMO && <div className="bg-white rounded-2xl p-4 border border-slate-200">
               <p className="text-sm font-medium text-slate-800 mb-3">Ces informations vous ont-elles été utiles ?</p>
               <div className="flex gap-3">
                 <button className="flex-1 py-2 bg-emerald-50 text-emerald-700 rounded-xl text-sm font-medium hover:bg-emerald-100 flex items-center justify-center gap-2">
@@ -229,12 +240,12 @@ export const CustomerHelp: React.FC = () => {
                   Non
                 </button>
               </div>
-            </div>
+            </div>}
           </>
         )}
 
         {/* Rate our support */}
-        <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-4 border border-amber-200">
+        {IS_DEMO && <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-4 border border-amber-200">
           <h3 className="font-semibold text-slate-800 mb-2">Évaluez notre support</h3>
           <p className="text-xs text-slate-600 mb-3">Votre avis nous aide à nous améliorer</p>
           <div className="flex gap-2">
@@ -248,7 +259,7 @@ export const CustomerHelp: React.FC = () => {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

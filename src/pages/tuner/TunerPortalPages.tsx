@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle, Clock, DollarSign, Eye, Star } from 'lucide-react';
 import { StatCard } from '../../components/ui/StatCard';
+import { portalApi } from '../../shared/apiClient';
+import { API_BASE, IS_DEMO } from '../../shared/runtime';
+import { useRemote } from '../../shared/section';
+import { TunerForm } from '../../live/Pro';
 import {
   Appointment,
   formatMoney,
   loadState,
-  saveState,
+  NEXT_STEP,
+  usePortal,
   seedTunerAppointments,
   seedTunerProjects,
   seedTunerRequests,
@@ -32,19 +37,14 @@ const requestStatusConfig: Record<TunerRequest['status'], { label: string; class
 };
 
 export function TunerRequestsPage() {
-  const [requests, setRequests] = useState<TunerRequest[]>([]);
+  const { rows: requests, set, act, error, loading } = usePortal<TunerRequest>(PROJECT_KEYS.requests, seedTunerRequests);
   const [filter, setFilter] = useState<'all' | TunerRequest['status']>('all');
-
-  useEffect(() => {
-    setRequests(loadState(PROJECT_KEYS.requests, seedTunerRequests));
-  }, []);
+  const [form, setForm] = useState<{ id: number; kind: 'quote' | 'rdv' } | null>(null);
 
   const update = (id: number, patch: Partial<TunerRequest>) => {
-    setRequests((prev) => {
-      const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r));
-      saveState(PROJECT_KEYS.requests, next);
-      return next;
-    });
+    if (IS_DEMO) { set(requests.map((r) => (r.id === id ? { ...r, ...patch } : r))); return; }
+    if (patch.status === 'quoted') setForm({ id, kind: 'quote' });
+    if (patch.status === 'declined' && confirm('Refuser cette demande ?')) void act(() => portalApi(`/api/v1/tuner/requests/${id}/decline`, { method: 'POST' }));
   };
 
   const visible = filter === 'all' ? requests : requests.filter((r) => r.status === filter);
@@ -73,8 +73,9 @@ export function TunerRequestsPage() {
         ))}
       </div>
 
+      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       <div className="space-y-3">
-        {visible.length === 0 && (
+        {visible.length === 0 && !loading && (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
             Aucune demande dans cette catégorie.
           </div>
@@ -94,8 +95,9 @@ export function TunerRequestsPage() {
                 </p>
                 <p className="mt-2 text-sm text-slate-500">{req.message}</p>
                 <p className="mt-2 text-xs text-slate-400">
-                  Budget estimé : {formatMoney(req.budget)} • Reçue le {new Date(req.date).toLocaleDateString('fr-FR')}
+                  {req.budget > 0 && `Budget estimé : ${formatMoney(req.budget)}`} • Reçue le {new Date(req.date).toLocaleDateString('fr-FR')}
                 </p>
+                {req.phone && <a className="mt-2 inline-block text-sm font-medium text-red-600" href={`tel:${req.phone}`}>{req.phone}</a>}
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
                 {req.status === 'new' && (
@@ -106,15 +108,18 @@ export function TunerRequestsPage() {
                     >
                       Envoyer un devis
                     </button>
-                    <button
+                    {(IS_DEMO || req.direct) && <button
                       onClick={() => update(req.id, { status: 'declined' })}
                       className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
                     >
                       Refuser
-                    </button>
+                    </button>}
                   </>
                 )}
-                {req.status === 'quoted' && (
+                {!IS_DEMO && (req.status === 'quoted' || req.status === 'accepted') && (
+                  <button onClick={() => setForm({ id: req.id, kind: 'rdv' })} className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Proposer un rendez-vous</button>
+                )}
+                {IS_DEMO && req.status === 'quoted' && (
                   <button
                     onClick={() => update(req.id, { status: 'accepted' })}
                     className="rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700"
@@ -132,6 +137,7 @@ export function TunerRequestsPage() {
                 )}
               </div>
             </div>
+            {form?.id === req.id && <TunerForm kind={form.kind} requestId={req.id} cancel={() => setForm(null)} done={() => { setForm(null); void act(async () => undefined); }} />}
           </div>
         ))}
       </div>
@@ -140,19 +146,19 @@ export function TunerRequestsPage() {
   );
 }
 
-export function TunerProjectsPage() {
-  const [projects, setProjects] = useState<TunerProject[]>([]);
+/** Passe à l'étape suivante ; le client est prévenu. La dernière déclenche la commission. */
+async function advanceProject(p: TunerProject) {
+  const status = NEXT_STEP[p.step ?? ''];
+  if (!status || (status === 'completed' && !confirm('Projet terminé et payé ?'))) return;
+  await portalApi(`/api/v1/tuner/projects/${p.id}/status`, { method: 'PUT', body: { status } });
+}
 
-  useEffect(() => {
-    setProjects(loadState(PROJECT_KEYS.projects, seedTunerProjects));
-  }, []);
+export function TunerProjectsPage() {
+  const { rows: projects, set, act, error, loading } = usePortal<TunerProject>(PROJECT_KEYS.projects, seedTunerProjects);
 
   const update = (id: number, patch: Partial<TunerProject>) => {
-    setProjects((prev) => {
-      const next = prev.map((p) => (p.id === id ? { ...p, ...patch } : p));
-      saveState(PROJECT_KEYS.projects, next);
-      return next;
-    });
+    if (IS_DEMO) set(projects.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    else void act(() => advanceProject(projects.find((p) => p.id === id)!));
   };
 
   return (
@@ -161,6 +167,9 @@ export function TunerProjectsPage() {
         <h1 className="text-2xl font-bold">Projets de tuning</h1>
         <p className="mt-1 text-sm text-red-100">Suivez l'avancement de vos projets.</p>
       </header>
+
+      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {!loading && projects.length === 0 && <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Un projet apparaît ici quand le client accepte votre devis.</p>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {projects.map((project) => (
@@ -224,15 +233,11 @@ export function TunerProjectsPage() {
 export function TunerProjectDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [projects, setProjects] = useState<TunerProject[] | null>(null);
+  const { rows: projects, set, act, error, loading } = usePortal<TunerProject>(PROJECT_KEYS.projects, seedTunerProjects);
+  const [planning, setPlanning] = useState(false);
+  const project = projects.find((p) => p.id === Number(id));
 
-  useEffect(() => {
-    setProjects(loadState(PROJECT_KEYS.projects, seedTunerProjects));
-  }, []);
-
-  const project = projects?.find((p) => p.id === Number(id));
-
-  if (projects && !project) {
+  if (!loading && !project) {
     return (
       <main className="flex h-full items-center justify-center">
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center">
@@ -254,17 +259,12 @@ export function TunerProjectDetailPage() {
   }
 
   const advance = () => {
+    if (!IS_DEMO) { void act(() => advanceProject(project)); return; }
     const order: TunerProject['status'][] = ['quote', 'accepted', 'work_in_progress', 'quality_check', 'completed'];
     const idx = order.indexOf(project.status);
     const nextStatus = order[Math.min(order.length - 1, idx + 1)];
     const nextProgress = nextStatus === 'completed' ? 100 : Math.max(project.progress, (idx + 1) * 25);
-    setProjects((prev) => {
-      const next = (prev ?? []).map((p) =>
-        p.id === project.id ? { ...p, status: nextStatus, progress: nextProgress } : p
-      );
-      saveState(PROJECT_KEYS.projects, next);
-      return next;
-    });
+    set(projects.map((p) => (p.id === project.id ? { ...p, status: nextStatus, progress: nextProgress } : p)));
   };
 
   return (
@@ -292,14 +292,17 @@ export function TunerProjectDetailPage() {
           <StatCard title="Avancement" value={`${project.progress}%`} icon={<CheckCircle className="h-5 w-5" />} color="blue" />
           <StatCard
             title="Prochain RDV"
-            value={new Date(project.nextAppointment).toLocaleDateString('fr-FR')}
+            value={project.nextAppointment ? new Date(project.nextAppointment).toLocaleDateString('fr-FR') : 'À fixer'}
             icon={<Clock className="h-5 w-5" />}
             color="orange"
           />
         </div>
 
         <div className="mt-6">
-          <p className="text-sm font-medium text-slate-700">Client : {project.customerName}</p>
+          <p className="text-sm font-medium text-slate-700">Client : {project.customerName} {project.phone && <a className="text-red-600" href={`tel:${project.phone}`}>{project.phone}</a>}</p>
+          {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+          {!IS_DEMO && project.status !== 'completed' && !planning && <button onClick={() => setPlanning(true)} className="mt-3 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Proposer un rendez-vous</button>}
+          {planning && project.requestId && <TunerForm kind="rdv" requestId={project.requestId} cancel={() => setPlanning(false)} done={() => { setPlanning(false); void act(async () => undefined); }} />}
         </div>
 
         {project.status !== 'completed' && (
@@ -317,18 +320,11 @@ export function TunerProjectDetailPage() {
 }
 
 export function TunerCalendarPage() {
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-
-  useEffect(() => {
-    setAppointments(loadState(PROJECT_KEYS.appointments, seedTunerAppointments));
-  }, []);
+  const { rows: appointments, set, act, error, loading } = usePortal<Appointment>(PROJECT_KEYS.appointments, seedTunerAppointments);
 
   const update = (id: number, status: Appointment['status']) => {
-    setAppointments((prev) => {
-      const next = prev.map((a) => (a.id === id ? { ...a, status } : a));
-      saveState(PROJECT_KEYS.appointments, next);
-      return next;
-    });
+    if (IS_DEMO) set(appointments.map((a) => (a.id === id ? { ...a, status } : a)));
+    else void act(() => portalApi(`/api/v1/tuner/appointments/${id}/status?status=${status}`, { method: 'PUT' }));
   };
 
   const sorted = useMemo(
@@ -349,6 +345,9 @@ export function TunerCalendarPage() {
         <h1 className="text-2xl font-bold">Agenda</h1>
         <p className="mt-1 text-sm text-red-100">Gérez vos rendez-vous clients.</p>
       </header>
+
+      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {!loading && sorted.length === 0 && <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Aucun rendez-vous. Proposez-en un depuis une demande.</p>}
 
       <div className="space-y-3">
         {sorted.map((a) => (
@@ -408,6 +407,7 @@ export function TunerPortfolioPage() {
   const completed = loadState<TunerProject[]>(PROJECT_KEYS.projects, seedTunerProjects).filter(
     (p) => p.status === 'completed'
   );
+  const { data: works } = useRemote<any[]>('/api/v1/tuner/portfolio', [], (r) => r.items);
 
   return (
     <main className="h-full overflow-y-auto"><div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
@@ -422,7 +422,17 @@ export function TunerPortfolioPage() {
       </header>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {completed.map((p) => (
+        {(works ?? []).map((w) => (
+          <div key={w.id} className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+            <img src={API_BASE + w.photos[0]} alt={w.title} className="h-40 w-full object-cover" />
+            <div className="p-4">
+              <h2 className="font-semibold text-slate-900">{w.vehicle}</h2>
+              <p className="text-sm text-slate-600">{w.title}</p>
+              <p className="mt-2 text-xs text-slate-400">{w.published ? 'Publiée' : 'En attente de l\'accord du client'}</p>
+            </div>
+          </div>
+        ))}
+        {IS_DEMO && completed.map((p) => (
           <div key={p.id} className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
             <div className="flex h-40 items-center justify-center bg-gradient-to-br from-slate-900 to-red-950 text-5xl">
               🏁
@@ -439,7 +449,7 @@ export function TunerPortfolioPage() {
           className="flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 bg-white text-slate-500 transition hover:border-red-300 hover:text-red-600"
         >
           <span className="text-3xl">＋</span>
-          <span className="text-sm font-medium">Ajouter des photos / vidéos</span>
+          <span className="text-sm font-medium">Ajouter des photos</span>
         </button>
       </div>
       </div>

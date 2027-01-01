@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { LiveDocuments } from '../live/Documents';
 import { ArrowLeft, Plus, Edit, Trash2, Eye, AlertTriangle, CheckCircle2, Calendar } from 'lucide-react';
 
 interface Document {
@@ -13,7 +15,9 @@ interface Document {
   fileUrl?: string;
 }
 
-export const DocumentsManager: React.FC = () => {
+export const DocumentsManager: React.FC = () => (IS_DEMO ? <DemoDocuments /> : <LiveDocuments />);
+
+const DemoDocuments: React.FC = () => {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState<Document[]>([
     {

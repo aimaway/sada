@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../shared/context';
-import { IS_DEMO, isRouteLive } from '../shared/runtime';
+import { IS_DEMO, isModuleOn, isRouteLive } from '../shared/runtime';
 import {
   Wrench,
   Package,
@@ -144,7 +144,7 @@ const profiles: Array<{
     desc: 'Présentez vos réalisations et développez votre clientèle.',
     media: { src: '/profile-tuners.jpg', alt: 'Atelier de préparation et personnalisation' },
     cta: 'Rejoindre',
-    to: '/tuner/register',
+    to: '/tuner/login',
   },
   {
     title: 'Entreprises & Flottes',
@@ -501,10 +501,10 @@ export default function LandingPage() {
               automobiles et moto, simplement et en toute confiance.
             </p>
             <div className="lp-hero-actions">
-              <button className="lp-btn lp-btn-primary" onClick={() => goToSection('services')}>
+              <Link to="/customer/login" className="lp-btn lp-btn-primary">
                 Trouver un service
                 <ArrowRight className="w-[18px] h-[18px]" aria-hidden="true" />
-              </button>
+              </Link>
               <Link to="/about" className="lp-btn lp-btn-outline-light">
                 <Compass className="w-[18px] h-[18px]" aria-hidden="true" />
                 Découvrir la plateforme
@@ -572,7 +572,7 @@ export default function LandingPage() {
 
       {/* ================================= IFIX AI ================================ */}
       {/* Masqué hors démo : pas encore ouvert */}
-      {IS_DEMO && (
+      {(IS_DEMO || isModuleOn('ifix')) && (
       <section id="ifix" className="lp-section lp-ifix" aria-labelledby="lp-ifix-title">
         <div className="lp-container">
           <div className="lp-ifix-hero">
@@ -603,11 +603,11 @@ export default function LandingPage() {
                 Un bruit suspect&nbsp;? Un voyant allumé&nbsp;? Une perte de puissance&nbsp;? Décrivez
                 le problème à IFIX avec vos mots. Notre expert de diagnostic IA vous pose les bonnes
                 questions, identifie les causes probables, veille à votre sécurité et vous oriente
-                vers les professionnels vérifiés les plus pertinents — tout ça, gratuitement.
+                vers un professionnel vérifié si besoin.
               </p>
               <ul className="lp-ifix-badges" role="list">
                 <li><BadgeCheck className="w-4 h-4" aria-hidden="true" /> 3 diagnostics offerts</li>
-                <li><Lock className="w-4 h-4" aria-hidden="true" /> Confidentialité totale</li>
+                <li><Lock className="w-4 h-4" aria-hidden="true" /> Partagé seulement avec votre accord</li>
                 <li><ShieldCheck className="w-4 h-4" aria-hidden="true" /> Alertes de sécurité</li>
               </ul>
               <div className="lp-ifix-actions">
@@ -615,9 +615,9 @@ export default function LandingPage() {
                   <Bot className="w-[18px] h-[18px]" aria-hidden="true" />
                   Essayer IFIX AI
                 </Link>
-                <button className="lp-btn lp-btn-outline-light" onClick={() => goToSection('tarifs')}>
+                {IS_DEMO && <button className="lp-btn lp-btn-outline-light" onClick={() => goToSection('tarifs')}>
                   Voir les tarifs
-                </button>
+                </button>}
               </div>
             </div>
           </div>
@@ -802,7 +802,7 @@ export default function LandingPage() {
           </div>
 
           <div className="lp-card-grid cols-5">
-            {profiles.map((p) => (
+            {profiles.filter((p) => isRouteLive(p.to)).map((p) => (
               <article key={p.title} className="lp-profile-card">
                 <div className="lp-profile-media">
                   <CardImage source={p.media} imgClassName="lp-cover-img" />
@@ -924,7 +924,7 @@ export default function LandingPage() {
                   {isRouteLive("/seller/login") && <Link to="/seller/login">Vendeurs de pièces</Link>}
                 </li>
                 <li>
-                  {isRouteLive("/tuner/register") && <Link to="/tuner/register">Préparateurs & Tuners</Link>}
+                  {isRouteLive("/tuner/login") && <Link to="/tuner/login">Préparateurs & Tuners</Link>}
                 </li>
                 <li>
                   <Link to="/contact">Entreprises & Flottes</Link>

@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSpending } from '../live/Client';
 import { ArrowLeft, CreditCard, Smartphone, Banknote, Shield, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const ClientWallet: React.FC = () => {
   const navigate = useNavigate();
-  const [balance] = useState(25000); // 250 MAD en centimes
+  const spending = useSpending();
+  const balance = IS_DEMO ? 25000 : (spending.data ?? []).reduce((sum, t) => sum + t.amount, 0);
   const [showAddMoney, setShowAddMoney] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState<string | null>(null);
 
@@ -56,7 +59,7 @@ export const ClientWallet: React.FC = () => {
     },
   ];
 
-  const transactions = [
+  const transactions = !IS_DEMO ? (spending.data ?? []).map((t) => ({ id: t.id, type: 'debit', amount: t.amount, label: t.description, date: t.date, status: 'completed' })) : [
     { id: 1, type: 'credit', amount: 50000, label: 'Rechargement Orange Money', date: '2024-03-15', status: 'completed' },
     { id: 2, type: 'debit', amount: 15000, label: 'Paiement réparation - Ahmed B.', date: '2024-03-14', status: 'completed' },
     { id: 3, type: 'credit', amount: 25000, label: 'Rechargement Carte', date: '2024-03-10', status: 'completed' },
@@ -75,14 +78,14 @@ export const ClientWallet: React.FC = () => {
         
         {/* Balance Card */}
         <div className="bg-white/20 backdrop-blur-sm rounded-2xl p-6">
-          <p className="text-sm opacity-90 mb-1">Solde disponible</p>
+          <p className="text-sm opacity-90 mb-1">{IS_DEMO ? 'Solde disponible' : 'Total dépensé'}</p>
           <p className="text-4xl font-bold">{(balance / 100).toFixed(0)} <span className="text-lg font-normal opacity-80">MAD</span></p>
-          <button
+          {IS_DEMO ? <button
             onClick={() => setShowAddMoney(true)}
             className="mt-4 w-full py-3 bg-white text-emerald-600 rounded-xl font-bold hover:bg-emerald-50 transition-colors"
           >
             + Ajouter de l'argent
-          </button>
+          </button> : <p className="text-sm opacity-90">Vous réglez directement les professionnels. TomoBily ne garde pas votre argent.</p>}
         </div>
       </div>
 
@@ -94,7 +97,7 @@ export const ClientWallet: React.FC = () => {
             <div>
               <h3 className="font-semibold text-blue-800 text-sm">Paiements 100% sécurisés</h3>
               <p className="text-xs text-blue-700 mt-1">
-                Toutes les transactions sont cryptées et monitorées. Vos données sont protégées.
+                {IS_DEMO ? 'Toutes les transactions sont cryptées et monitorées. Vos données sont protégées.' : 'Payez après le travail ou à la livraison, et demandez un reçu.'}
               </p>
             </div>
           </div>

@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
+
+const ZERO = { baseRate: 0, hourlyRate: 0, emergencySurcharge: 0, weekendSurcharge: 0, nightSurcharge: 0, minimumCharge: 0, travelFee: 0, travelFeePerKm: 0, services: [] as { id: string; name: string; price: number; duration: number }[] };
 import { ArrowLeft, DollarSign, Save, CheckCircle2, TrendingUp } from 'lucide-react';
 
 export const MechanicPricing: React.FC = () => {
@@ -25,6 +29,13 @@ export const MechanicPricing: React.FC = () => {
     { id: '4', name: 'Remplacement plaquettes de frein', price: 400, duration: 120 },
     { id: '5', name: 'Réparation crevaison', price: 150, duration: 30 },
   ]);
+
+  const stored = useSection('pricing', ZERO, ZERO);
+  useEffect(() => {
+    if (IS_DEMO) return;
+    const { services, ...rates } = stored.value;
+    setPricing(rates); setServicePrices(services);
+  }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAddService = () => {
     const newService = {
@@ -61,7 +72,8 @@ export const MechanicPricing: React.FC = () => {
             </div>
           </div>
           <button
-            onClick={() => {
+            onClick={async () => {
+              if (!(await stored.save({ ...pricing, services: servicePrices }))) return;
               toast('Prix mis à jour !');
               navigate('/mechanic/profile');
             }}

@@ -1,6 +1,6 @@
 # 🚗 TomoBily / IFIX — Plateforme Automobile (Monorepo)
 
-> **Statut : MVP.** Parcours réel branché sur l'API : connexion SMS, demande, offres, acceptation, intervention, avis, console admin. Les autres écrans (boutique, tuning, portefeuille, abonnements, IFIX AI) sont des maquettes, masquées hors mode démo. Voir `docs/MISE_EN_PRODUCTION.md`.
+> **Statut :** tous les menus des profils client, mécanicien, vendeur, préparateur et admin sont branchés sur l'API. Essai sur votre ordinateur : `docs/TEST_LOCAL.md`. Mise en ligne et limites : `docs/MISE_EN_PRODUCTION.md`.
 
 Application PWA multi-rôles (Client, Mécanicien, Vendeur pièces, Tuner, Admin) avec backend FastAPI et landing page Next.js SEO.
 

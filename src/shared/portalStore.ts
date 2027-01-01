@@ -1,3 +1,7 @@
+import { useCallback, useEffect, useState } from 'react';
+import { portalApi } from './apiClient';
+import { IS_DEMO } from './runtime';
+
 // Shared localStorage-backed store for the Seller & Tuner portals.
 // This replaces the "TODO: fetch real data from API" mocks with a simple
 // client-side persistence layer until the backend endpoints are wired in.
@@ -12,6 +16,7 @@ export interface SellerProduct {
   stock: number;
   status: 'active' | 'draft' | 'inactive';
   category: string;
+  image?: string | null;
 }
 
 export interface SellerOrderLine {
@@ -28,6 +33,8 @@ export interface SellerOrder {
   status: OrderStatus;
   date: string;
   items: SellerOrderLine[];
+  address?: { mode?: string; full_name?: string; phone?: string; address_line?: string; city?: string };
+  notes?: string | null;
 }
 
 export interface Appointment {
@@ -49,6 +56,10 @@ export interface TunerProject {
   budget: number; // cents
   progress: number; // 0-100
   customerName: string;
+  /** Hors démo : étape exacte de l'API, demande liée et téléphone du client. */
+  step?: string;
+  requestId?: number;
+  phone?: string;
 }
 
 export interface TunerRequest {
@@ -61,6 +72,9 @@ export interface TunerRequest {
   date: string;
   message: string;
   status: 'new' | 'quoted' | 'accepted' | 'declined';
+  phone?: string;
+  /** Adressée à ce préparateur, et non ouverte à tous. */
+  direct?: boolean;
 }
 
 export function loadState<T>(key: string, fallback: T): T {
@@ -136,3 +150,80 @@ export const seedTunerRequests: TunerRequest[] = [
   { id: 3, customerName: 'Karim L.', vehicle: 'BMW 330i 2019', service: 'Diagnostic + Stage 1', budget: 350000, city: 'Marrakech', date: '2024-03-13', message: 'Voyant moteur allumé, diagnostic puis optimisation si possible.', status: 'quoted' },
   { id: 4, customerName: 'Mehdi S.', vehicle: 'Golf GTI Clubsport 2021', service: 'Stage 2', budget: 700000, city: 'Casablanca', date: '2024-03-12', message: 'Projet Stage 2 complet avec downpipe sport.', status: 'accepted' },
 ];
+
+// ---------- Données réelles (hors démo) ----------
+
+/** Montant en texte dans la fourchette de prix d'un stage, en centimes. */
+export const firstPrice = (text: string): number | null => {
+  const m = /\d[\d\s.]*/.exec(text);
+  const n = m ? Number(m[0].replace(/[\s.]/g, '')) : NaN;
+  return Number.isFinite(n) && n > 0 ? n * 100 : null;
+};
+
+const STEP_TO_STATUS: Record<string, TunerProject['status']> = {
+  awaiting_approval: 'accepted', parts_ordered: 'accepted', work_in_progress: 'work_in_progress',
+  quality_checks: 'quality_check', customer_handover: 'quality_check', completed: 'completed',
+};
+const PROGRESS: Record<string, number> = { awaiting_approval: 10, parts_ordered: 25, work_in_progress: 50, quality_checks: 75, customer_handover: 90, completed: 100 };
+const REQUEST_STATUS: Record<string, TunerRequest['status']> = { available: 'new', quoted: 'quoted', in_progress: 'accepted', completed: 'accepted', declined: 'declined', cancelled: 'declined' };
+/** Étape suivante d'un projet, telle que l'API l'attend. */
+export const NEXT_STEP: Record<string, string> = {
+  awaiting_approval: 'work_in_progress', parts_ordered: 'work_in_progress', work_in_progress: 'quality_checks', quality_checks: 'customer_handover', customer_handover: 'completed',
+};
+
+const iso = (d: string) => (/Z|[+-]\d\d:\d\d$/.test(d) ? d : `${d}Z`);
+
+async function fetchPortal(key: string): Promise<any> {
+  if (key === 'seller.products') {
+    const [r, categories] = await Promise.all([portalApi('/api/v1/seller/products?page_size=100'), portalApi('/api/v1/seller/categories')]);
+    const name = (id: number) => categories.find((c: any) => c.id === id)?.name ?? 'Divers';
+    return r.products.filter((p: any) => p.status !== 'archived').map((p: any) => ({
+      id: p.id, name: p.name, sku: p.sku, price: p.price, stock: p.stock_quantity, status: p.status, category: name(p.category_id), image: p.main_image }));
+  }
+  if (key === 'seller.orders') {
+    const r = await portalApi('/api/v1/seller/orders?page_size=100');
+    return r.orders.map((o: any) => ({
+      id: o.id, orderNumber: o.order_number, customerName: o.shipping_address.mode === 'pickup' ? 'Retrait sur place' : o.shipping_address.full_name,
+      total: o.total, status: o.status, date: iso(o.created_at), address: o.shipping_address, notes: o.customer_notes,
+      items: o.items.map((i: any) => ({ productName: i.product_name, qty: i.quantity, unitPrice: i.unit_price })) }));
+  }
+  if (key === 'tuner.appointments') {
+    const r = await portalApi('/api/v1/tuner/appointments');
+    return r.items.map((a: any) => {
+      const d = new Date(iso(a.at));
+      return { id: a.id, vehicle: a.vehicle, service: a.title, date: d.toISOString(), time: d.toLocaleTimeString('fr-MA', { hour: '2-digit', minute: '2-digit' }), customerName: a.customer, status: a.status };
+    });
+  }
+  const r = await portalApi('/api/v1/tuner/requests');
+  if (key === 'tuner.requests') {
+    return [...r.mine, ...r.open].map((x: any) => ({
+      id: x.id, customerName: x.customer?.name ?? 'Client', phone: x.customer?.phone, vehicle: x.vehicle, service: x.service ?? 'Projet libre', budget: x.budget ?? 0,
+      city: x.city ?? 'Ville non précisée', date: iso(x.created_at), message: x.wishes, status: REQUEST_STATUS[x.status] ?? 'declined', direct: !!x.service_id }));
+  }
+  const appointments: Appointment[] = await fetchPortal('tuner.appointments');
+  const upcoming = (vehicle: string) => appointments.filter((a) => a.vehicle === vehicle && ['scheduled', 'confirmed'].includes(a.status) && new Date(a.date) > new Date()).sort((a, b) => a.date.localeCompare(b.date))[0]?.date ?? '';
+  return r.mine.filter((x: any) => x.project && x.project.approved != null).map((x: any) => ({
+    id: x.project.id, requestId: x.id, vehicle: x.vehicle, projectType: x.project.title, status: STEP_TO_STATUS[x.project.status] ?? 'accepted', step: x.project.status,
+    nextAppointment: upcoming(x.vehicle), budget: x.project.final ?? x.project.approved, progress: PROGRESS[x.project.status] ?? 10, customerName: x.customer?.name ?? 'Client', phone: x.customer?.phone }));
+}
+
+/** Liste d'un écran vendeur ou préparateur : exemples en démo, API sinon. */
+export function usePortal<T>(key: string, seed: T[]): { rows: T[]; loading: boolean; error: string | null; set: (rows: T[]) => void; act: (fn: () => Promise<unknown>) => Promise<boolean> } {
+  const [rows, setRows] = useState<T[]>(() => (IS_DEMO ? loadState(key, seed) : []));
+  const [loading, setLoading] = useState(!IS_DEMO);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(async () => {
+    if (IS_DEMO) return;
+    try { setRows(await fetchPortal(key)); setError(null); } catch (e: any) { setError(e.message); } finally { setLoading(false); }
+  }, [key]);
+  useEffect(() => {
+    void reload();
+    const t = IS_DEMO ? undefined : setInterval(() => { if (!document.hidden) void reload(); }, 30_000);
+    return () => clearInterval(t);
+  }, [reload]);
+  const set = (next: T[]) => { setRows(next); if (IS_DEMO) saveState(key, next); };
+  const act = async (fn: () => Promise<unknown>) => {
+    try { await fn(); setError(null); await reload(); return true; } catch (e: any) { setError(e.message); return false; }
+  };
+  return { rows, loading, error, set, act };
+}

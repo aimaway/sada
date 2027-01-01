@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
+import { TunerRequest, usePortal } from '../shared/portalStore';
+import { IS_DEMO } from '../shared/runtime';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, MapPin, Filter, List, Map as MapIcon, Navigation, Clock, DollarSign, Star } from 'lucide-react';
 
@@ -40,7 +42,42 @@ const mockRequests = [
   },
 ];
 
-export const TunerRequestsMap: React.FC = () => {
+export const TunerRequestsMap: React.FC = () => (IS_DEMO ? <DemoRequestsMap /> : <LiveRequestsMap />);
+
+/** Demandes réelles, groupées par ville : les clients ne communiquent pas leur position. */
+const LiveRequestsMap: React.FC = () => {
+  const navigate = useNavigate();
+  const { rows, loading, error } = usePortal<TunerRequest>('tuner.requests', []);
+  const [city, setCity] = useState<string | null>(null);
+  const waiting = rows.filter((r) => r.status === 'new');
+  const cities = [...new Set(waiting.map((r) => r.city))].map((name) => ({ name, count: waiting.filter((r) => r.city === name).length })).sort((a, b) => b.count - a.count);
+  const shown = city ? waiting.filter((r) => r.city === city) : waiting;
+  return (
+    <div className="min-h-screen bg-slate-50 pb-8">
+      <div className="bg-gradient-to-r from-red-600 to-orange-600 px-4 py-6 text-white">
+        <h1 className="text-xl font-bold">Demandes par ville</h1>
+        <p className="mt-1 text-sm text-red-100">{waiting.length} demande(s) en attente de devis</p>
+      </div>
+      <div className="mx-auto max-w-3xl space-y-4 p-4">
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{cities.map((c) => (
+          <button key={c.name} onClick={() => setCity(city === c.name ? null : c.name)} aria-pressed={city === c.name}
+            className={`rounded-2xl border p-4 text-left ${city === c.name ? 'border-red-500 bg-red-50' : 'border-slate-200 bg-white'}`}>
+            <MapPin className="h-5 w-5 text-red-600" /><p className="mt-2 font-semibold text-slate-900">{c.name}</p><p className="text-sm text-slate-500">{c.count} demande(s)</p>
+          </button>))}</div>
+        {!loading && waiting.length === 0 && <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Aucune demande en attente.</p>}
+        {shown.map((r) => (
+          <div key={r.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="font-semibold text-slate-900">{r.vehicle}</p><p className="text-sm text-slate-600">{r.service}, {r.city}</p>
+            <p className="mt-2 text-sm text-slate-500">{r.message}</p>
+            <button onClick={() => navigate('/tuner/requests')} className="mt-3 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white">Envoyer un devis</button>
+          </div>))}
+      </div>
+    </div>
+  );
+};
+
+const DemoRequestsMap: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');

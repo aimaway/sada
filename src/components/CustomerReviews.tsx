@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useRemote, utc } from '../shared/section';
 import {
   ArrowLeft, Star, Edit2, Trash2, MessageCircle, ThumbsUp, ThumbsDown,
   Calendar, Wrench, Package, CheckCircle2
@@ -50,11 +52,14 @@ export const CustomerReviews: React.FC = () => {
     },
   ]);
 
+  const given = useRemote<Review[]>('/api/v1/me/given-reviews', [], (r) => r.items.map((x: any) => ({ id: String(x.id), type: 'service', provider: x.provider, rating: x.rating, comment: x.comment, date: utc(x.created_at), response: x.reply ?? undefined, helpful: 0 })));
+  useEffect(() => { if (!IS_DEMO) setReviews(given.data ?? []); }, [given.data]);
+
   const [filter, setFilter] = useState<'all' | 'service' | 'product'>('all');
 
   const filteredReviews = reviews.filter(r => filter === 'all' || r.type === filter);
 
-  const averageRating = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
+  const averageRating = reviews.reduce((sum, r) => sum + r.rating, 0) / (reviews.length || 1);
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
@@ -81,8 +86,8 @@ export const CustomerReviews: React.FC = () => {
           </div>
           <div className="bg-emerald-50 rounded-xl p-3 text-center">
             <ThumbsUp className="w-5 h-5 text-emerald-600 mx-auto mb-1" />
-            <p className="text-xs text-slate-600">Utile pour</p>
-            <p className="text-sm font-bold text-emerald-600">{reviews.reduce((sum, r) => sum + r.helpful, 0)}</p>
+            <p className="text-xs text-slate-600">{IS_DEMO ? 'Utile pour' : 'Réponses'}</p>
+            <p className="text-sm font-bold text-emerald-600">{IS_DEMO ? reviews.reduce((sum, r) => sum + r.helpful, 0) : reviews.filter((r) => r.response).length}</p>
           </div>
         </div>
       </div>
@@ -136,7 +141,7 @@ export const CustomerReviews: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                {IS_DEMO && <div className="flex gap-2">
                   <button className="p-2 bg-slate-100 rounded-lg hover:bg-slate-200">
                     <Edit2 className="w-4 h-4 text-slate-600" />
                   </button>
@@ -150,7 +155,7 @@ export const CustomerReviews: React.FC = () => {
                   >
                     <Trash2 className="w-4 h-4 text-red-600" />
                   </button>
-                </div>
+                </div>}
               </div>
 
               <p className="text-sm text-slate-700 mb-3">{review.comment}</p>
@@ -172,10 +177,10 @@ export const CustomerReviews: React.FC = () => {
                   <Calendar className="w-3 h-3" />
                   <span>{new Date(review.date).toLocaleDateString('fr-FR')}</span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-500">
+                {IS_DEMO && <div className="flex items-center gap-2 text-xs text-slate-500">
                   <ThumbsUp className="w-3 h-3" />
                   <span>{review.helpful} personnes ont trouvé cet avis utile</span>
-                </div>
+                </div>}
               </div>
             </div>
           ))}

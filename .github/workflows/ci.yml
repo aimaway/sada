@@ -50,7 +50,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:ci@localhost:5432/tomobily
         run: |
           alembic upgrade head
-          pytest tests/test_parcours.py tests/test_securite.py
+          pytest tests/test_parcours.py tests/test_securite.py tests/test_modules.py tests/test_espaces.py
 
   securite:
     runs-on: ubuntu-latest
@@ -127,6 +127,14 @@ jobs:
           node node_modules/vite/bin/vite.js preview --outDir dist-live --port 4174 &
           sleep 6
           node scripts/e2e.mjs
+      - name: Installation locale decrite dans docs/TEST_LOCAL.md
+        run: |
+          cp backend/.env.example backend/.env
+          (cd backend && printf 'motdepasse-local\nmotdepasse-local\n' | python -c "import getpass, sys; getpass.getpass = lambda *_: sys.stdin.readline().strip(); sys.argv = ['x', '+212600000000', 'Admin']; from app.scripts.create_admin import main; main()")
+          (cd backend && python -m uvicorn app.main:app --port 8001 --log-level warning &) ; sleep 6
+          curl -sf -X POST localhost:8001/api/v1/auth/otp/request -H 'Origin: http://localhost:3000' -H 'X-Requested-With: tomobily' -H 'Content-Type: application/json' -d '{"phone":"622222222","role":"customer"}' -D - | tee /tmp/r.txt
+          grep -qi 'access-control-allow-origin: http://localhost:3000' /tmp/r.txt && grep -q dev_code /tmp/r.txt
+          VITE_DEMO_MODE=false npm run dev & sleep 5; curl -sf localhost:3000 | grep -q root
 
   image:
     runs-on: ubuntu-latest
@@ -144,9 +152,6 @@ jobs:
           SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
           DATA_ENCRYPTION_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
           TURNSTILE_SECRET_KEY=ci
-          TWILIO_ACCOUNT_SID=ci
-          TWILIO_AUTH_TOKEN=ci
-          TWILIO_PHONE_NUMBER=ci
           EOF
           docker compose --env-file prod.env up -d --build --wait --wait-timeout 180 || true
           for i in $(seq 30); do curl -sfk https://localhost/api/v1/providers && break; sleep 2; done
@@ -156,5 +161,8 @@ jobs:
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/v1/users/me)" = 401
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/v1/seller/products)" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 308
+          curl -sk https://localhost/api/v1/modules | grep '"store":false'  # tout est ferme avant la decision de l'admin
+          for i in $(seq 20); do ls backups/*.dump && break; sleep 1; done
+          docker compose --env-file prod.env exec -T db pg_restore --list < "$(ls backups/*.dump | head -1)" | grep -c 'TABLE DATA'
           curl -skI https://localhost/ | grep -i content-security-policy
           curl -skI https://localhost/api/v1/plans | grep -i strict-transport-security

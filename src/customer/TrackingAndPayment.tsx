@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { LiveOrders, LiveTracking } from '../live/Client';
 import { useApp } from '../shared/context';
 import { Card, Button, Avatar, StarRating, PriceDisplay } from '../shared/components';
 import {
@@ -11,6 +13,10 @@ import {
 
 // F. Live Job Tracking - Enhanced
 export function LiveTrackingScreen() {
+  return IS_DEMO ? <DemoLiveTrackingScreen /> : <LiveTracking />;
+}
+
+function DemoLiveTrackingScreen() {
   const toast = useToast();
   const { language } = useApp();
   const navigate = useNavigate();
@@ -483,6 +489,10 @@ function ReceiptScreen({ total, onDone }: { total: number; onDone: () => void })
 
 // I. Orders Tab
 export function OrdersTab() {
+  return IS_DEMO ? <DemoOrdersTab /> : <LiveOrders />;
+}
+
+function DemoOrdersTab() {
   const toast = useToast();
   const { language } = useApp();
   const navigate = useNavigate();

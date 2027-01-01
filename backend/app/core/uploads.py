@@ -48,3 +48,77 @@ def image_path(name: str) -> Path:
     if not NAME.fullmatch(name) or not path.is_file():
         raise HTTPException(status_code=404, detail="Image introuvable")
     return path
+
+
+# ---- Notes vocales : jamais publiques, servies seulement aux deux participants ----
+
+MAX_AUDIO = 3 * 1024 * 1024
+AUDIO_NAME = re.compile(r"[0-9a-f]{32}\.(webm|ogg|m4a)")
+AUDIO_TYPES = {"webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4"}
+
+
+def read_audio(file: UploadFile) -> tuple[bytes, str]:
+    raw = file.file.read(MAX_AUDIO + 1)
+    if len(raw) > MAX_AUDIO:
+        raise HTTPException(status_code=413, detail="Note vocale trop longue (3 Mo maximum).")
+    # Le format vient du contenu, jamais du nom annonce.
+    if raw[:4] == b"\x1a\x45\xdf\xa3" and b"webm" in raw[:64]:
+        ext = "webm"
+    elif raw[:4] == b"OggS":
+        ext = "ogg"
+    elif raw[4:8] == b"ftyp":
+        ext = "m4a"
+    else:
+        raise HTTPException(status_code=422, detail="Fichier refusé : enregistrement audio uniquement.")
+    return raw, ext
+
+
+def save_audio(file: UploadFile) -> str:
+    from app.core.encryption import encrypt_bytes
+    raw, ext = read_audio(file)
+    folder = Path(settings.UPLOAD_DIR) / "voice"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{secrets.token_hex(16)}.{ext}"
+    (folder / name).write_bytes(encrypt_bytes(raw))
+    return name
+
+
+def load_audio(name: str) -> tuple[bytes, str]:
+    from app.core.encryption import decrypt_bytes
+    path = Path(settings.UPLOAD_DIR) / "voice" / name
+    if not AUDIO_NAME.fullmatch(name) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Note vocale introuvable")
+    return decrypt_bytes(path.read_bytes()), AUDIO_TYPES[name.rsplit(".", 1)[1]]
+
+
+# ---- Pieces d'identite et documents : chiffres, jamais servis par une adresse publique ----
+
+def _private(name: str) -> Path:
+    if not NAME.fullmatch(name):
+        raise HTTPException(status_code=404, detail="Fichier introuvable")
+    return Path(settings.UPLOAD_DIR) / "private" / name
+
+
+def save_private_image(file: UploadFile) -> str:
+    from app.core.encryption import encrypt_bytes
+    name = save_images([file])[0]  # controle et reencodage communs
+    public = Path(settings.UPLOAD_DIR) / name
+    target = _private(name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.write_bytes(encrypt_bytes(public.read_bytes()))
+    finally:
+        public.unlink(missing_ok=True)
+    return name
+
+
+def load_private_image(name: str) -> bytes:
+    from app.core.encryption import decrypt_bytes
+    path = _private(name)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Fichier introuvable")
+    return decrypt_bytes(path.read_bytes())
+
+
+def delete_private_image(name: str) -> None:
+    _private(name).unlink(missing_ok=True)

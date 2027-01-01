@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { ProWallet } from '../live/ProWallet';
 import { ArrowLeft, CreditCard, Smartphone, CheckCircle2, AlertCircle } from 'lucide-react';
 import { mockTunerData } from '../data/mockDataGlobal';
 
-export const TunerWalletRecharge: React.FC = () => {
+export const TunerWalletRecharge: React.FC = () => (IS_DEMO ? <DemoRecharge /> : <ProWallet />);
+
+const DemoRecharge: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const [amount, setAmount] = useState('');

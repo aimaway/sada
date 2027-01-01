@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../shared/context';
 import { PhoneLogin } from '../shared/PhoneLogin';
 import { IS_DEMO } from '../shared/runtime';
+import { LiveJobs } from '../live/Mechanic';
+import { periods, useActivity } from '../live/mechanicData';
+import { entryDate, entryState, TopUp, useWallet } from '../live/Wallet';
 import { Button, Card, Avatar, StarRating, PriceDisplay, EmptyState } from '../shared/components';
 import MechanicStoreScreen from '../components/MechanicStore';
 import { ArrowLeft, Power, PowerOff, Wrench, Wallet, TrendingUp, TrendingDown, ShoppingBag, XCircle, MapPin, Clock, CheckCircle2, Navigation, MessageCircle, Phone, AlertTriangle, ChevronRight, Star } from 'lucide-react';
@@ -140,6 +143,10 @@ export function MechanicRequestDetail() {
 }
 
 export function MechanicActiveJob() {
+  return IS_DEMO ? <DemoActiveJob /> : <LiveJobs current />;
+}
+
+function DemoActiveJob() {
   const { language } = useApp();
   const navigate = useNavigate();
   return (
@@ -153,9 +160,10 @@ export function MechanicActiveJob() {
 
 export function MechanicWallet() {
   const navigate = useNavigate();
-  const [balance] = React.useState(15000); // 150 MAD in centimes
+  const wallet = useWallet({ balance: 15000, rate: 10, instructions: '', entries: [] });
+  const balance = wallet.data?.balance ?? 0;
   const minThreshold = 5000; // 50 MAD
-  const isBlocked = balance < minThreshold;
+  const isBlocked = IS_DEMO && balance < minThreshold;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
@@ -166,13 +174,13 @@ export function MechanicWallet() {
       <div className="p-4 space-y-4">
         {/* Balance Card */}
         <div className={`rounded-2xl p-6 text-white ${isBlocked ? 'bg-gradient-to-br from-red-500 to-red-600' : 'bg-gradient-to-br from-blue-600 to-blue-700'}`}>
-          <p className="text-sm opacity-80 mb-1">Solde disponible</p>
+          <p className="text-sm opacity-80 mb-1">{balance < 0 ? 'Commissions dues' : 'Solde disponible'}</p>
           <p className="text-4xl font-bold">{(balance / 100).toFixed(0)} <span className="text-lg font-normal opacity-80">MAD</span></p>
           <div className="mt-3 flex items-center gap-2">
             <div className="flex-1 h-2 bg-white/20 rounded-full overflow-hidden">
-              <div className={`h-full rounded-full ${isBlocked ? 'bg-red-300' : 'bg-white'}`} style={{ width: `${Math.min(100, (balance / (minThreshold * 4)) * 100)}%` }} />
+              <div className={`h-full rounded-full ${isBlocked ? 'bg-red-300' : 'bg-white'}`} style={{ width: `${Math.max(0, Math.min(100, (balance / (minThreshold * 4)) * 100))}%` }} />
             </div>
-            <span className="text-xs opacity-80">Min: {(minThreshold / 100).toFixed(0)} MAD</span>
+            {IS_DEMO && <span className="text-xs opacity-80">Min: {(minThreshold / 100).toFixed(0)} MAD</span>}
           </div>
         </div>
 
@@ -194,9 +202,9 @@ export function MechanicWallet() {
         <Card className="p-4">
           <h3 className="font-semibold text-slate-800 mb-3">Commission plateforme</h3>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-slate-600">Taux</span><span className="font-medium">10%</span></div>
-            <div className="flex justify-between"><span className="text-slate-600">Minimum</span><span className="font-medium">10 MAD</span></div>
-            <div className="flex justify-between"><span className="text-slate-600">Maximum</span><span className="font-medium">100 MAD</span></div>
+            <div className="flex justify-between"><span className="text-slate-600">Taux</span><span className="font-medium">{IS_DEMO ? '10%' : `${wallet.data?.rate ?? 0} %`}</span></div>
+            {IS_DEMO && <div className="flex justify-between"><span className="text-slate-600">Minimum</span><span className="font-medium">10 MAD</span></div>}
+            {IS_DEMO && <div className="flex justify-between"><span className="text-slate-600">Maximum</span><span className="font-medium">100 MAD</span></div>}
           </div>
           <p className="text-xs text-slate-500 mt-3 bg-slate-50 rounded-lg p-2">💡 Déduite automatiquement après chaque job</p>
         </Card>
@@ -204,11 +212,12 @@ export function MechanicWallet() {
         {/* Ledger */}
         <div>
           <h3 className="font-semibold text-slate-800 mb-3">Historique</h3>
-          {[
+          {!IS_DEMO && wallet.data && <div className="space-y-3"><TopUp data={wallet.data} reload={wallet.reload} />{wallet.data.entries.length === 0 && <p className="text-sm text-slate-500">Aucun mouvement pour le moment.</p>}</div>}
+          {(IS_DEMO ? [
             { type: 'top_up', amount: 20000, label: 'Rechargement', date: '15 Mar' },
             { type: 'commission', amount: -2500, label: 'Commission job #J-150', date: '16 Mar' },
             { type: 'commission', amount: -2500, label: 'Commission job #J-156', date: '17 Mar' },
-          ].map((entry, i) => (
+          ] : (wallet.data?.entries ?? []).filter((e) => e.status !== 'refused').map((e) => ({ type: e.kind, amount: e.amount, label: [e.label, entryState(e)].filter(Boolean).join(' : '), date: entryDate(e) }))).map((entry, i) => (
             <Card key={i} className="p-3 mb-2">
               <div className="flex items-center gap-3">
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center ${entry.amount > 0 ? 'bg-emerald-100' : 'bg-red-100'}`}>
@@ -232,6 +241,19 @@ export function MechanicWallet() {
 
 export function MechanicEarnings() {
   const navigate = useNavigate();
+  const activity = useActivity();
+  if (!IS_DEMO) {
+    const months = periods(activity.days, 'month');
+    const top = Math.max(1, ...months.map((m) => m.earnings));
+    return (
+      <div className="mx-auto max-w-3xl space-y-4 p-4">
+        <div className="grid grid-cols-3 gap-3">{[['Gains bruts', activity.earned], ['Commissions', activity.commission], ['Gains nets', activity.earned - activity.commission]].map(([l, v]) => (
+          <Card key={l} className="p-4"><p className="text-xs text-slate-500">{l}</p><p className="mt-1 font-bold">{(Number(v) / 100).toLocaleString('fr-FR')} MAD</p></Card>))}</div>
+        <Card className="space-y-3 p-4"><h3 className="font-semibold">Six derniers mois</h3>{months.map((m) => (
+          <div key={m.label} className="flex items-center gap-3 text-sm"><span className="w-10 text-slate-500">{m.label}</span><div className="h-3 flex-1 rounded-full bg-slate-100"><div className="h-3 rounded-full bg-emerald-500" style={{ width: `${(m.earnings / top) * 100}%` }} /></div><span className="w-24 text-right font-medium">{(m.earnings / 100).toLocaleString('fr-FR')} MAD</span></div>))}</Card>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="bg-white px-4 py-3 border-b flex items-center gap-3">

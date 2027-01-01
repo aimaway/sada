@@ -1,3 +1,4 @@
+import { IS_DEMO } from './runtime';
 import {
   User, Car, MapPin, CreditCard, Bell, Shield, HelpCircle, FileText, LogOut,
   ChevronRight, Star, Award, Gift, Trash2, Globe, Settings as SettingsIcon,
@@ -32,6 +33,12 @@ export interface PortalRoleConfig {
   sections: PortalMenuSection[];
 }
 
+/** Écrans ajoutés au menu d'origine. Absents de la démo. PortalSidebar retire ceux des modules fermés. */
+const extra = (...items: PortalMenuItem[]): PortalMenuItem[] => (IS_DEMO ? [] : items);
+const experts: PortalMenuItem = { id: 'experts', label: 'Experts', route: '/experts', icon: Users };
+const partners: PortalMenuItem = { id: 'partners', label: 'Partenariats', route: '/partners', icon: Briefcase };
+const alerts: PortalMenuItem = { id: 'alerts', label: 'Mes alertes', route: '/notifications', icon: Inbox };
+
 const customerSections: PortalMenuSection[] = [
   {
     id: 'requests',
@@ -42,6 +49,7 @@ const customerSections: PortalMenuSection[] = [
       { id: 'new', label: 'Nouvelle demande', route: '/customer/new-request', icon: Wrench },
       { id: 'offers', label: 'Offres reçues', route: '/customer/offers', icon: Inbox },
       { id: 'ifix', label: 'IFIX AI — diagnostic', route: '/customer/ifix', icon: AlertTriangle },
+      ...extra(experts),
       { id: 'tracking', label: 'Suivi en direct', route: '/customer/tracking', icon: Wrench },
       { id: 'history', label: 'Historique', route: '/customer/history', icon: Clock },
     ],
@@ -52,6 +60,7 @@ const customerSections: PortalMenuSection[] = [
     color: 'bg-amber-100 text-amber-600',
     items: [
       { id: 'orders', label: 'Mes commandes', route: '/customer/orders', icon: Package },
+      ...extra({ id: 'store', label: 'Boutique auto', route: '/customer/shop', icon: ShoppingBag }, { id: 'tuning', label: 'Préparation auto', route: '/tuning', icon: Palette }, { id: 'packs', label: 'Packs', route: '/packs', icon: Award }),
       { id: 'wallet', label: 'Mon portefeuille', route: '/customer/wallet', icon: Wallet },
       { id: 'payment-methods', label: 'Méthodes de paiement', route: '/customer/profile/payment-methods', icon: CreditCard },
       { id: 'transactions', label: 'Transactions', route: '/customer/profile/transactions', icon: TrendingUp },
@@ -75,6 +84,7 @@ const customerSections: PortalMenuSection[] = [
     items: [
       { id: 'info', label: 'Profil', route: '/customer/profile/info', icon: User },
       { id: 'security', label: 'Sécurité', route: '/customer/profile/security', icon: Lock },
+      ...extra(alerts),
       { id: 'notifications', label: 'Notifications', route: '/customer/profile/notifications', icon: Bell },
       { id: 'language', label: 'Langue', route: '/customer/profile/language', icon: Globe },
       { id: 'help', label: 'Aide & contact', route: '/customer/profile/help', icon: HelpCircle },
@@ -93,6 +103,7 @@ const mechanicSections: PortalMenuSection[] = [
       { id: 'jobs', label: 'Mes jobs', route: '/mechanic/jobs', icon: Briefcase },
       { id: 'portal', label: 'Portail Pro', route: '/mechanic/portal', icon: Store },
       { id: 'active', label: 'Job actif', route: '/mechanic/active-job', icon: Wrench },
+      ...extra(experts, partners),
     ],
   },
   {
@@ -126,6 +137,7 @@ const mechanicSections: PortalMenuSection[] = [
     color: 'bg-slate-100 text-slate-600',
     items: [
       { id: 'notifications', label: 'Notifications', route: '/mechanic/profile/notifications', icon: Bell },
+      ...extra(alerts),
       { id: 'visibility', label: 'Visibilité', route: '/mechanic/profile/visibility', icon: Eye },
       { id: 'plans', label: 'Abonnement', route: '/mechanic/plans', icon: Award },
     ],
@@ -142,6 +154,7 @@ const sellerSections: PortalMenuSection[] = [
       { id: 'orders', label: 'Toutes les commandes', route: '/seller/orders', icon: ShoppingBag },
       { id: 'inventory', label: 'Stock & alertes', route: '/seller/inventory', icon: Boxes },
       { id: 'analytics', label: 'Statistiques', route: '/seller/analytics', icon: TrendingUp },
+      ...extra({ id: 'wallet', label: 'Portefeuille', route: '/seller/wallet', icon: Wallet }),
     ],
   },
   {
@@ -161,6 +174,7 @@ const sellerSections: PortalMenuSection[] = [
     items: [
       { id: 'plans', label: 'Abonnement vendeur', route: '/seller/plans', icon: Award },
       { id: 'settings', label: 'Réglages boutique', route: '/seller/settings', icon: SettingsIcon },
+      ...extra(alerts),
       { id: 'notifications', label: 'Notifications', route: '/customer/profile/notifications', icon: Bell },
       { id: 'language', label: 'Langue', route: '/customer/profile/language', icon: Globe },
     ],
@@ -177,6 +191,7 @@ const tunerSections: PortalMenuSection[] = [
       { id: 'requests', label: 'Demandes reçues', route: '/tuner/requests', icon: Inbox },
       { id: 'projects', label: 'Mes projets', route: '/tuner/projects', icon: FolderKanban },
       { id: 'calendar', label: 'Agenda', route: '/tuner/calendar', icon: Calendar },
+      ...extra(partners),
     ],
   },
   {
@@ -199,6 +214,7 @@ const tunerSections: PortalMenuSection[] = [
       { id: 'wallet', label: 'Portefeuille', route: '/tuner/wallet-recharge', icon: Wallet },
       { id: 'payment', label: 'Méthodes de paiement', route: '/tuner/payment-methods', icon: CreditCard },
       { id: 'notifications', label: 'Notifications', route: '/tuner/notifications', icon: Bell },
+      ...extra(alerts),
       { id: 'plans', label: 'Abonnement tuner', route: '/tuner/plans', icon: Award },
     ],
   },
@@ -215,6 +231,10 @@ const adminSections: PortalMenuSection[] = [
       { id: 'users', label: 'Utilisateurs', route: '/admin/users', icon: Users },
       { id: 'verification', label: 'Vérifications', route: '/admin/verification', icon: Shield },
       { id: 'disputes', label: 'Litiges', route: '/admin/disputes', icon: AlertTriangle },
+      ...(IS_DEMO ? [] : [{ id: 'control', label: 'Modules et connecteurs', route: '/admin/platform', icon: SettingsIcon },
+        { id: 'packs', label: 'Packs', route: '/admin/packs', icon: Award },
+        { id: 'money', label: 'Portefeuilles et pièces', route: '/admin/workspace', icon: Wallet }]),
+      { id: 'audit', label: "Journal d'audit", route: '/admin/audit', icon: FileText },
       { id: 'settings', label: 'Paramètres', route: '/admin/settings', icon: SettingsIcon },
     ],
   },
@@ -268,8 +288,6 @@ export const portalConfigs: Record<string, PortalRoleConfig> = {
   },
 };
 
-export function getPortalConfig(role?: string): PortalRoleConfig {
-  return portalConfigs[role || 'customer'] || portalConfigs.customer;
-}
+export const getPortalConfig = (role?: string): PortalRoleConfig => portalConfigs[role || 'customer'] ?? portalConfigs.customer;
 
 export { ChevronRight, LogOut, Trash2 };

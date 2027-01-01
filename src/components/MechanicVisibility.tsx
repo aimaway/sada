@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
+
+const CHOICES = { profilePublic: true, showInSearch: true, showAddress: true, showRating: true, showReviews: true };
 import {
   ArrowLeft, Eye, EyeOff, Globe, Users, MapPin, Save, CheckCircle2, Info
 } from 'lucide-react';
@@ -23,7 +27,12 @@ export const MechanicVisibility: React.FC = () => {
     showPortfolio: true,
   });
 
-  const handleSave = () => {
+  const stored = useSection('visibility', CHOICES, CHOICES);
+  useEffect(() => { if (!IS_DEMO) setVisibility((v) => ({ ...v, ...stored.value })); }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSave = async () => {
+    const { profilePublic, showInSearch, showAddress, showRating, showReviews } = visibility;
+    if (!(await stored.save({ profilePublic, showInSearch, showAddress, showRating, showReviews }))) return;
     toast('Paramètres de visibilité mis à jour !');
     navigate('/mechanic/profile');
   };
@@ -94,7 +103,7 @@ export const MechanicVisibility: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex items-center justify-between">
+            {IS_DEMO && <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-800">Afficher sur la carte</p>
                 <p className="text-xs text-slate-500">Votre position apparaît sur la carte</p>
@@ -109,18 +118,18 @@ export const MechanicVisibility: React.FC = () => {
                   visibility.showOnMap ? 'translate-x-6' : 'translate-x-1'
                 }`} />
               </button>
-            </div>
+            </div>}
           </div>
         </div>
 
         {/* Contact Information */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-200">
+        {IS_DEMO && <div className="bg-white rounded-2xl p-4 border border-slate-200">
           <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
             <Users className="w-5 h-5 text-blue-600" />
             Informations de contact
           </h3>
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            {IS_DEMO && <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-800">Afficher le téléphone</p>
                 <p className="text-xs text-slate-500">Visible uniquement après acceptation d'une demande</p>
@@ -135,9 +144,9 @@ export const MechanicVisibility: React.FC = () => {
                   visibility.showPhone ? 'translate-x-6' : 'translate-x-1'
                 }`} />
               </button>
-            </div>
+            </div>}
 
-            <div className="flex items-center justify-between">
+            {IS_DEMO && <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-800">Afficher l'email</p>
                 <p className="text-xs text-slate-500">Visible sur votre profil public</p>
@@ -152,9 +161,9 @@ export const MechanicVisibility: React.FC = () => {
                   visibility.showEmail ? 'translate-x-6' : 'translate-x-1'
                 }`} />
               </button>
-            </div>
+            </div>}
 
-            <div className="flex items-center justify-between">
+            {IS_DEMO && <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-800">Accepter les messages directs</p>
                 <p className="text-xs text-slate-500">Les clients peuvent vous envoyer des messages</p>
@@ -169,9 +178,9 @@ export const MechanicVisibility: React.FC = () => {
                   visibility.acceptDirectMessages ? 'translate-x-6' : 'translate-x-1'
                 }`} />
               </button>
-            </div>
+            </div>}
           </div>
-        </div>
+        </div>}
 
         {/* Location */}
         <div className="bg-white rounded-2xl p-4 border border-slate-200">
@@ -197,7 +206,7 @@ export const MechanicVisibility: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex items-center justify-between">
+            {IS_DEMO && <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-800">Afficher la position exacte</p>
                 <p className="text-xs text-slate-500">Coordonnées GPS précises</p>
@@ -212,7 +221,7 @@ export const MechanicVisibility: React.FC = () => {
                   visibility.showExactLocation ? 'translate-x-6' : 'translate-x-1'
                 }`} />
               </button>
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -257,7 +266,7 @@ export const MechanicVisibility: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex items-center justify-between">
+            {IS_DEMO && <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-slate-800">Afficher le portfolio</p>
                 <p className="text-xs text-slate-500">Photos de vos réalisations</p>
@@ -272,7 +281,7 @@ export const MechanicVisibility: React.FC = () => {
                   visibility.showPortfolio ? 'translate-x-6' : 'translate-x-1'
                 }`} />
               </button>
-            </div>
+            </div>}
           </div>
         </div>
 

@@ -1,6 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
+import { SERVICE_CATEGORIES } from '../ifix/marketApi';
+
+const NONE = { categories: [] as string[], skills: [] as string[], brands: [] as string[] };
 import { ArrowLeft, Wrench, Plus, X, Save, CheckCircle2 } from 'lucide-react';
 
 export const MechanicServices: React.FC = () => {
@@ -31,6 +36,21 @@ export const MechanicServices: React.FC = () => {
     'Dacia',
     'Renault',
   ]);
+
+  const stored = useSection('skills', NONE, NONE);
+  useEffect(() => {
+    if (IS_DEMO) return;
+    // Les catégories proposées aux clients. Aucune n'est bloquée par un abonnement.
+    setCategories(SERVICE_CATEGORIES.map((c) => ({ id: c.id, name: c.name, enabled: stored.value.categories.includes(c.id), unlockedByPlan: false })));
+    setSkills(stored.value.skills); setSpecialties(stored.value.brands);
+  }, [stored.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveAll = async () => {
+    const on = categories.filter((c) => c.enabled).map((c) => c.id);
+    if (!IS_DEMO && !on.length) { toast('Gardez au moins un service.'); return; }
+    if (!(await stored.save({ categories: on, skills, brands: specialties }))) return;
+    toast('Services mis à jour !');
+    navigate('/mechanic/profile');
+  };
 
   const availableSkills = [
     'Diagnostic électronique',
@@ -99,10 +119,7 @@ export const MechanicServices: React.FC = () => {
             </div>
           </div>
           <button
-            onClick={() => {
-              toast('Services mis à jour !');
-              navigate('/mechanic/profile');
-            }}
+            onClick={() => void saveAll()}
             className="flex items-center gap-1 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700"
           >
             <Save className="w-4 h-4" />
@@ -119,7 +136,7 @@ export const MechanicServices: React.FC = () => {
             Catégories de services
           </h3>
           <p className="text-xs text-slate-500 mb-4">
-            Activez les services que vous proposez. Certains services nécessitent un plan Pro ou Expert.
+            {IS_DEMO ? 'Activez les services que vous proposez. Certains services nécessitent un plan Pro ou Expert.' : 'Vous recevez les demandes des services activés.'}
           </p>
           <div className="space-y-2">
             {categories.map((category) => (

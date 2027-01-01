@@ -94,6 +94,7 @@ class TuningService(Base):
     
     # Conditions
     service_conditions = Column(Text, nullable=True)
+    stage = Column(JSON, nullable=True)  # {level, features, price_range, popular}
     
     # Stats
     times_booked = Column(Integer, default=0)

@@ -5,7 +5,10 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models import Job, JobStatus, ProviderProfile
+from app.api import experts
 from app.config import settings
+from app.services import wallet
+from app.core.platform import commission_percent, refresh
 import logging
 
 logger = logging.getLogger(__name__)
@@ -41,23 +44,18 @@ def check_auto_close_jobs():
             job.completed_at = now
             
             # Calculer la commission
-            commission = job.agreed_price * settings.JOB_COMMISSION_PERCENT // 100
-            
             # Débiter le wallet du provider
             provider = db.query(ProviderProfile).filter(
                 ProviderProfile.id == job.provider_id
             ).first()
             
+            commission = 0
             if provider:
-                provider.wallet_balance -= commission
+                rate = commission_percent(db, provider.user_id, settings.JOB_COMMISSION_PERCENT)
+                commission = job.agreed_price * rate // 100
+                wallet.move(db, provider, -commission, "commission", f"Commission, intervention {job.id} (clôture automatique)")
                 
-                # Vérifier si le wallet est suffisant
-                if provider.wallet_balance < provider.min_wallet_balance:
-                    provider.is_online = False
-                    logger.warning(
-                        f"Provider {provider.id} wallet below minimum, set offline"
-                    )
-            
+
             logger.info(
                 f"Job {job.id} auto-closed after 24h. "
                 f"Commission {commission} charged to provider {provider.id if provider else 'N/A'}"
@@ -143,6 +141,13 @@ def run_worker():
     
     while True:
         try:
+            refresh(force=True)  # cles et taux saisis dans la console admin
+            db = SessionLocal()
+            try:
+                experts.sweep(db)
+            finally:
+                db.close()
+
             # Check auto-close
             check_auto_close_jobs()
             

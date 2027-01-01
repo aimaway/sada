@@ -138,7 +138,7 @@ def test_safety_advice_available_when_exhausted(db_session, token_for):
     # de guidance publique (sans consommation de session)
     safe = client.get("/api/v1/ifix/safety-guidance?q=fumee sous le capot", headers=tok)
     assert safe.status_code == 200
-    assert "arretez" in safe.json()["advice"].lower() or "stop" in safe.json()["advice"].lower()
+    assert "arrêtez" in safe.json()["advice"].lower()
     ent = client.get("/api/v1/ifix/entitlement", headers=tok).json()
     assert ent["used"] == FREE_SESSION_ALLOWANCE  # appel securite ne consomme rien
 

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../shared/runtime';
+import { useSection } from '../shared/section';
 import { mockClientData } from '../data/mockDataGlobal';
 import {
   ArrowLeft, Heart, Trash2, Star, MapPin, Wrench, Package, Car,
@@ -17,7 +19,7 @@ interface Favorite {
 
 export const CustomerFavorites: React.FC = () => {
   const navigate = useNavigate();
-  const [favorites, setFavorites] = useState<Favorite[]>([
+  const stored = useSection<any[]>('favorites', [
     {
       id: 'f1',
       type: 'mechanic',
@@ -50,14 +52,15 @@ export const CustomerFavorites: React.FC = () => {
       specialty: 'Stage 1-3',
       image: '🏎️',
     },
-  ]);
+  ], [], true);
+  const favorites: Favorite[] = stored.value.map((f) => (IS_DEMO ? f : { ...f, rating: 0, specialty: f.city, image: f.type === 'mechanic' ? '👨‍🔧' : f.type === 'seller' ? '🏪' : '🏎️' }));
 
   const [filter, setFilter] = useState<'all' | 'mechanic' | 'seller' | 'tuner'>('all');
 
   const filteredFavorites = favorites.filter(f => filter === 'all' || f.type === filter);
 
   const handleRemove = (id: string) => {
-    setFavorites(favorites.filter(f => f.id !== id));
+    stored.set(stored.value.filter((f) => f.id !== id));
   };
 
   const getTypeIcon = (type: string) => {
@@ -137,13 +140,14 @@ export const CustomerFavorites: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mb-2">
-                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  <span className="text-sm font-medium text-slate-800">{favorite.rating}</span>
-                  <span className="text-xs text-slate-500">• {favorite.specialty}</span>
+                  {IS_DEMO && <Star className="w-4 h-4 fill-amber-400 text-amber-400" />}
+                  <span className="text-sm font-medium text-slate-800">{IS_DEMO && favorite.rating}</span>
+                  <span className="text-xs text-slate-500">{IS_DEMO && '• '}{favorite.specialty}</span>
                 </div>
                 <div className="flex gap-2">
                   <button
                     onClick={() => {
+                      if (!IS_DEMO) { navigate({ mechanic: '/customer/new-request', seller: '/customer/shop', tuner: '/tuning' }[favorite.type]); return; }
                       if (favorite.type === 'mechanic') {
                         navigate(`/m/${favorite.name.toLowerCase().replace(/\s+/g, '-')}`);
                       } else if (favorite.type === 'seller') {
@@ -154,7 +158,7 @@ export const CustomerFavorites: React.FC = () => {
                     }}
                     className="flex-1 py-2 bg-emerald-600 text-white rounded-xl text-xs font-medium hover:bg-emerald-700 flex items-center justify-center gap-1"
                   >
-                    Voir le profil
+                    {IS_DEMO ? 'Voir le profil' : { mechanic: 'Faire une demande', seller: 'Voir la boutique', tuner: 'Demander un devis' }[favorite.type]}
                     <ChevronRight className="w-3 h-3" />
                   </button>
                   <button

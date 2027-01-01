@@ -13,14 +13,16 @@ import jwt
 from passlib.context import CryptContext
 
 from app.config import settings
-from app.database import get_db, engine
-from app.models import User, UserRole, ProviderProfile, Job, JobStatus, ServiceRequest, Plan, Subscription
+from app.database import SessionLocal, get_db, engine
+from app.models import User, UserRole, ProviderProfile, Job, JobStatus, ServiceRequest, Plan
 from app.core import http_security
 from app.core.bot_check import require_human
+from app.core.platform import commission_percent, refresh_dependency, require_module, seed_catalog
 from app.core.rate_limit import client_ip, hit
 from app.core.rbac import get_current_user
 from app.core.session import clear_session, decode_token, read_token, session_response
 from app.core.uploads import image_path
+from app.services import sections, wallet
 
 # Import seller and tuner routers
 from app.api import seller, tuner
@@ -30,11 +32,14 @@ from app.api import marketplace, ifix_ai
 from app.api import admin as _admin
 # Import 2FA, partnerships et boutique mécanicien
 from app.api import twofa, partnerships, mechstore, customer_dashboard, otp_auth
+from app.api import experts, packs, platform_admin, pro, tuning, workspace
 
 # En production, le schema est gere par Alembic (alembic upgrade head).
 from app.database import Base
 if not settings.is_production:
     Base.metadata.create_all(bind=engine)
+    with SessionLocal() as _db:
+        seed_catalog(_db)
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -50,6 +55,7 @@ app = FastAPI(
     docs_url=None if settings.is_production else "/docs",
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
+    dependencies=[Depends(refresh_dependency)],
 )
 
 # CORS
@@ -370,7 +376,8 @@ def get_providers(
     db: Session = Depends(get_db)
 ):
     """Obtenir la liste des providers avec filtres"""
-    query = db.query(ProviderProfile)
+    query = db.query(ProviderProfile).join(User, User.id == ProviderProfile.user_id).filter(
+        ProviderProfile.verification_status.in_(("approved", "verified")), User.status == "active")
     
     if type:
         query = query.filter(ProviderProfile.type == type)
@@ -384,6 +391,8 @@ def get_providers(
         query = query.filter(ProviderProfile.rating >= min_rating)
     
     providers = query.offset(skip).limit(limit).all()
+    prices = sections.read_many(db, [p.user_id for p in providers], "pricing")
+    areas = sections.read_many(db, [p.user_id for p in providers], "area")
     
     return [
         {
@@ -394,23 +403,26 @@ def get_providers(
             "avatar": p.avatar,
             "bio": p.bio,
             "verified": p.verified,
-            "rating": p.rating,
-            "review_count": p.review_count,
+            "rating": p.rating if v["showRating"] else None,
+            "review_count": p.review_count if v["showReviews"] else None,
             "jobs_completed": p.jobs_completed,
             "city": p.city,
             "is_online": p.is_online,
             "specialties": p.specialties,
-            "response_time": p.response_time
+            "response_time": p.response_time,
+            "prices": {k: prices[p.user_id][k] for k in ("baseRate", "hourlyRate", "services")} if p.user_id in prices else None,
+            "hours": {k: areas[p.user_id][k] for k in ("workingDays", "startTime", "endTime", "radius")} if p.user_id in areas else None,
         }
-        for p in providers
+        for p, v in sections.publicly_visible(db, providers)
     ]
 
 
 @app.get("/api/v1/providers/{slug}")
 def get_provider_by_slug(slug: str, db: Session = Depends(get_db)):
     """Obtenir le profil complet d'un provider"""
-    provider = db.query(ProviderProfile).filter(ProviderProfile.slug == slug).first()
-    if not provider:
+    provider = db.query(ProviderProfile).filter(
+        ProviderProfile.slug == slug, ProviderProfile.verification_status.in_(("approved", "verified"))).first()
+    if not provider or not sections.publicly_visible(db, [provider]):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Provider non trouvé"
@@ -432,7 +444,6 @@ def get_provider_by_slug(slug: str, db: Session = Depends(get_db)):
         "response_time": provider.response_time,
         "completion_rate": provider.completion_rate,
         "city": provider.city,
-        "address": provider.address,
         "service_zone": provider.service_zone,
         "is_online": provider.is_online,
         "languages": provider.languages,
@@ -658,8 +669,9 @@ def close_job(
     
     # Base = prix accepte par le client au minimum : declarer un montant final
     # plus bas ne reduit pas la commission.
-    commission = max(final_amount, job.agreed_price) * settings.JOB_COMMISSION_PERCENT // 100
-    provider.wallet_balance = (provider.wallet_balance or 0) - commission
+    rate = commission_percent(db, provider.user_id, settings.JOB_COMMISSION_PERCENT)
+    commission = max(final_amount, job.agreed_price) * rate // 100
+    wallet.move(db, provider, -commission, "commission", f"Commission, intervention {job.id}")
     
     db.commit()
     
@@ -714,50 +726,6 @@ def get_plan_by_slug(slug: str, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/api/v1/plans/subscribe")
-def subscribe_to_plan(
-    plan_slug: str,
-    payment_method: str,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """S'abonner à un plan (paiement simulé, démo uniquement)"""
-    if not settings.DEMO_MODE or settings.is_production:
-        raise HTTPException(status_code=503, detail="Le paiement en ligne n'est pas encore disponible.")
-    plan = db.query(Plan).filter(Plan.slug == plan_slug).first()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan non trouvé"
-        )
-    
-    # Vérifier que l'utilisateur n'a pas déjà un abonnement actif
-    existing_subscription = db.query(Subscription).filter(
-        Subscription.user_id == current_user.id,
-        Subscription.status == "active"
-    ).first()
-    
-    if existing_subscription:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Vous avez déjà un abonnement actif"
-        )
-    
-    # Créer l'abonnement
-    subscription = Subscription(
-        user_id=current_user.id,
-        plan_id=plan.id,
-        status="active",
-        expires_at=datetime.utcnow() + timedelta(days=30),
-        payment_method=payment_method,
-        last_payment_at=datetime.utcnow()
-    )
-    db.add(subscription)
-    db.commit()
-    
-    return {"message": "Abonnement activé avec succès", "expires_at": subscription.expires_at}
-
-
 # ============ Health Check ============
 
 @app.get("/health")
@@ -772,13 +740,13 @@ def health_check():
 from app.api import global_config as _gc
 app.include_router(_gc.router, prefix="/api/v1", tags=["Global Config"])
 
-# Modules sans ecran public : fermes en production pour reduire la surface d'attaque.
-if not settings.is_production or settings.ENABLE_UNRELEASED_API:
-    app.include_router(seller.router, prefix="/api/v1", tags=["Seller Portal"])
-    app.include_router(ifix_ai.router)
-    app.include_router(tuner.router, prefix="/api/v1", tags=["Tuner Portal"])
-    app.include_router(partnerships.router, prefix="/api/v1", tags=["Partnerships"])
-    app.include_router(mechstore.router, prefix="/api/v1", tags=["Mechanic Store"])
+# Chaque module repond 404 tant que l'admin ne l'a pas ouvert.
+for _name, _router in (("store", seller.router), ("store", mechstore.router), ("tuning", tuner.router),
+                       ("tuning", tuning.router), ("partnerships", partnerships.router)):
+    app.include_router(_router, prefix="/api/v1", dependencies=[Depends(require_module(_name))])
+for _router in (ifix_ai.router, experts.router, packs.router, pro.router, platform_admin.router, platform_admin.public,
+                workspace.router, workspace.admin):
+    app.include_router(_router)
 
 app.include_router(marketplace.router)
 app.include_router(_admin.router)

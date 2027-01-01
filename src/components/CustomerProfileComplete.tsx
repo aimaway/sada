@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { useToast } from '../shared/notify';
 import { useNavigate } from 'react-router-dom';
+import { portalApi } from '../shared/apiClient';
+import { canOpen, IS_DEMO } from '../shared/runtime';
+import { useRemote, useSection } from '../shared/section';
+import { useSpending } from '../live/Client';
 import { useApp } from '../shared/context';
 import { mockClientData } from '../data/mockDataGlobal';
 import {
@@ -17,7 +21,17 @@ export const CustomerProfileComplete: React.FC = () => {
   const { user, logout, language, setLanguage } = useApp();
   const [activeSection, setActiveSection] = useState<string>('overview');
 
-  const clientData = mockClientData;
+  const vehicles = useSection<any[]>('vehicles', [], []);
+  const addresses = useSection<any[]>('addresses', [], []);
+  const documents = useSection<any[]>('documents', [], []);
+  const spending = useSpending();
+  const spent = (spending.data ?? []).reduce((sum, t) => sum + t.amount, 0);
+  const packs = useRemote<any>('/api/v1/packs', null, (r) => r);
+  const plan = packs.data?.plans.find((x: any) => x.slug === packs.data.active?.slug);
+  const clientData = IS_DEMO ? mockClientData : {
+    vehicles: vehicles.value, addresses: addresses.value, documents: documents.value, orders: spending.data ?? [], wallet: { balance: spent }, loyaltyPoints: Math.floor(spent / 1000),
+    currentPlan: { name: packs.data?.active?.name ?? 'Gratuit', price: plan ? plan.price / 100 : 0, features: plan?.features ?? ['Demander un mécanicien', 'Recevoir et comparer des offres'] },
+  };
 
   const menuSections = [
     {
@@ -121,9 +135,9 @@ export const CustomerProfileComplete: React.FC = () => {
             <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl">
               👤
             </div>
-            <button className="absolute bottom-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg">
+            {IS_DEMO && <button className="absolute bottom-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg">
               <Camera className="w-4 h-4 text-emerald-600" />
-            </button>
+            </button>}
           </div>
           <div className="flex-1">
             <h2 className="text-2xl font-bold">{user?.full_name || 'Client'}</h2>
@@ -131,7 +145,7 @@ export const CustomerProfileComplete: React.FC = () => {
             <div className="flex items-center gap-2 mt-2">
               <span className="px-2 py-0.5 bg-white/20 rounded-full text-xs font-medium flex items-center gap-1">
                 <Star className="w-3 h-3 fill-yellow-300 text-yellow-300" />
-                Membre Gold
+                {IS_DEMO ? 'Membre Gold' : 'Client'}
               </span>
               <span className="text-xs opacity-90">• {clientData.loyaltyPoints} pts</span>
             </div>
@@ -142,7 +156,7 @@ export const CustomerProfileComplete: React.FC = () => {
         <div className="grid grid-cols-4 gap-2 mt-4">
           <div className="bg-white/20 backdrop-blur-sm rounded-xl p-2 text-center">
             <p className="text-lg font-bold">{clientData.orders.length}</p>
-            <p className="text-[10px] opacity-90">Commandes</p>
+            <p className="text-[10px] opacity-90">{IS_DEMO ? 'Commandes' : 'Achats'}</p>
           </div>
           <div className="bg-white/20 backdrop-blur-sm rounded-xl p-2 text-center">
             <p className="text-lg font-bold">{clientData.vehicles.length}</p>
@@ -154,14 +168,14 @@ export const CustomerProfileComplete: React.FC = () => {
           </div>
           <div className="bg-white/20 backdrop-blur-sm rounded-xl p-2 text-center">
             <p className="text-lg font-bold">{(clientData.wallet.balance / 100).toFixed(0)}</p>
-            <p className="text-[10px] opacity-90">MAD</p>
+            <p className="text-[10px] opacity-90">{IS_DEMO ? 'MAD' : 'MAD dépensés'}</p>
           </div>
         </div>
       </div>
 
       {/* Menu Sections */}
       <div className="px-4 py-6 space-y-4">
-        {menuSections.map((section) => (
+        {menuSections.map((x) => ({ ...x, items: x.items.filter((i) => canOpen(i.route)) })).map((section) => (
           <div key={section.id}>
             <div className="flex items-center gap-2 mb-2">
               <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${section.color}`}>
@@ -193,7 +207,7 @@ export const CustomerProfileComplete: React.FC = () => {
         ))}
 
         {/* Subscription Card */}
-        <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-4 border border-amber-200">
+        {canOpen('/gift-plans') && <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl p-4 border border-amber-200">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Gift className="w-5 h-5 text-amber-600" />
@@ -215,10 +229,10 @@ export const CustomerProfileComplete: React.FC = () => {
           >
             Gérer mon abonnement
           </button>
-        </div>
+        </div>}
 
         {/* Referral Banner */}
-        <div className="bg-gradient-to-r from-purple-500 to-indigo-600 rounded-2xl p-4 text-white">
+        {IS_DEMO && <div className="bg-gradient-to-r from-purple-500 to-indigo-600 rounded-2xl p-4 text-white">
           <div className="flex items-center gap-3">
             <div className="text-3xl">🎁</div>
             <div className="flex-1">
@@ -229,7 +243,7 @@ export const CustomerProfileComplete: React.FC = () => {
               Inviter
             </button>
           </div>
-        </div>
+        </div>}
 
         {/* Logout */}
         <button
@@ -245,8 +259,12 @@ export const CustomerProfileComplete: React.FC = () => {
 
         {/* Delete Account */}
         <button
-          onClick={() => {
+          onClick={async () => {
             if (confirm('Êtes-vous sûr de vouloir supprimer votre compte ?')) {
+              if (!IS_DEMO) {
+                try { await portalApi('/api/v1/users/me/delete', { method: 'POST' }); logout(); navigate('/'); } catch (e: any) { toast(e.message); }
+                return;
+              }
               toast('Compte supprimé (simulation)');
               navigate('/');
             }

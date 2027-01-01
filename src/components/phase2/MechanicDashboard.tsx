@@ -1,8 +1,11 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_DEMO } from '../../shared/runtime';
+import { useActivity } from '../../live/mechanicData';
+import { useMechanicProfile } from '../../live/Mechanic';
 import { ArrowLeft, Eye, TrendingUp, DollarSign, Clock, Star, BarChart3 } from 'lucide-react';
 
-const mockDashboard = {
+const demoDashboard = {
   totalProfileViews: 1245,
   totalRequestViews: 3420,
   totalOffersSent: 234,
@@ -15,7 +18,19 @@ const mockDashboard = {
   responseTimeAvg: 3.2,
 };
 
-export const MechanicDashboard: React.FC = () => {
+export const MechanicDashboard: React.FC = () => (IS_DEMO ? <Dashboard mockDashboard={demoDashboard} /> : <LiveDashboard />);
+
+const LiveDashboard: React.FC = () => {
+  const a = useActivity();
+  const profile = useMechanicProfile();
+  return <>
+    {profile && !profile.can_receive_requests && <p className="m-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Profil en cours de vérification.</strong> Les demandes arrivent dès la validation.</p>}
+    <Dashboard mockDashboard={{ totalProfileViews: a.jobs_active, totalRequestViews: a.jobs_completed, totalOffersSent: a.offers_sent, totalOffersAccepted: a.offers_accepted, totalJobsCompleted: a.jobs_completed,
+      totalEarned: a.earned, totalCommissionPaid: a.commission, acceptanceRate: a.offers_sent ? Math.round((a.offers_accepted / a.offers_sent) * 100) : 0, averageRating: a.rating, responseTimeAvg: a.review_count }} />
+  </>;
+};
+
+const Dashboard: React.FC<{ mockDashboard: typeof demoDashboard }> = ({ mockDashboard }) => {
   const navigate = useNavigate();
 
   return (
@@ -51,14 +66,14 @@ export const MechanicDashboard: React.FC = () => {
           <div className="bg-white p-4 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2 mb-2">
               <Eye className="w-5 h-5 text-blue-600" />
-              <span className="text-sm text-slate-600">Vues profil</span>
+              <span className="text-sm text-slate-600">{IS_DEMO ? 'Vues profil' : 'Jobs actifs'}</span>
             </div>
             <p className="text-2xl font-bold text-slate-800">{mockDashboard.totalProfileViews.toLocaleString()}</p>
           </div>
           <div className="bg-white p-4 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2 mb-2">
               <BarChart3 className="w-5 h-5 text-purple-600" />
-              <span className="text-sm text-slate-600">Vues demandes</span>
+              <span className="text-sm text-slate-600">{IS_DEMO ? 'Vues demandes' : 'Jobs terminés'}</span>
             </div>
             <p className="text-2xl font-bold text-slate-800">{mockDashboard.totalRequestViews.toLocaleString()}</p>
           </div>
@@ -72,9 +87,9 @@ export const MechanicDashboard: React.FC = () => {
           <div className="bg-white p-4 rounded-xl border border-slate-200">
             <div className="flex items-center gap-2 mb-2">
               <Clock className="w-5 h-5 text-green-600" />
-              <span className="text-sm text-slate-600">Temps réponse</span>
+              <span className="text-sm text-slate-600">{IS_DEMO ? 'Temps réponse' : 'Avis reçus'}</span>
             </div>
-            <p className="text-2xl font-bold text-slate-800">{mockDashboard.responseTimeAvg} min</p>
+            <p className="text-2xl font-bold text-slate-800">{mockDashboard.responseTimeAvg}{IS_DEMO ? ' min' : ''}</p>
           </div>
         </div>
 
@@ -91,7 +106,7 @@ export const MechanicDashboard: React.FC = () => {
             </div>
             <div className="flex items-center justify-between pt-3 border-t border-slate-100">
               <span className="text-sm font-medium text-slate-700">Taux de conversion</span>
-              <span className="text-lg font-bold text-blue-600">{((mockDashboard.totalOffersAccepted / mockDashboard.totalOffersSent) * 100).toFixed(1)}%</span>
+              <span className="text-lg font-bold text-blue-600">{((mockDashboard.totalOffersAccepted / (mockDashboard.totalOffersSent || 1)) * 100).toFixed(1)}%</span>
             </div>
           </div>
         </div>
@@ -104,7 +119,7 @@ export const MechanicDashboard: React.FC = () => {
               <span className="font-medium text-slate-800">{(mockDashboard.totalEarned / 100).toLocaleString()} MAD</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-slate-600">Commission plateforme (10%)</span>
+              <span className="text-sm text-slate-600">Commission plateforme{IS_DEMO ? ' (10%)' : ''}</span>
               <span className="font-medium text-red-600">-{(mockDashboard.totalCommissionPaid / 100).toLocaleString()} MAD</span>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-emerald-200">

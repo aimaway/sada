@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE, canOpen, IS_DEMO } from '../shared/runtime';
+import { useRemote } from '../shared/section';
+import { useActivity } from '../live/mechanicData';
 import { useApp } from '../shared/context';
 import { mockMechanicData } from '../data/mockDataGlobal';
 import {
@@ -11,8 +14,19 @@ import {
 
 export const MechanicProfileComplete: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useApp();
-  const mechanicData = mockMechanicData;
+  const { user, logout } = useApp();
+  const activity = useActivity();
+  const wallet = useRemote<any>('/api/v1/me/wallet', null, (r) => r);
+  const profile = useRemote<any>('/api/v1/marketplace/provider/me', null, (r) => r);
+  const packs = useRemote<any>('/api/v1/packs', null, (r) => r);
+  const own = useRemote<any>('/api/v1/me/sections/pro_profile', null, (r) => r.data);
+  const plan = packs.data?.plans.find((x: any) => x.slug === packs.data.active?.slug);
+  const mechanicData = IS_DEMO ? mockMechanicData : {
+    ...mockMechanicData, wallet: { ...mockMechanicData.wallet, balance: wallet.data?.balance ?? 0 },
+    stats: { ...mockMechanicData.stats, totalJobs: activity.jobs_completed, averageRating: activity.rating, acceptanceRate: activity.offers_sent ? Math.round((activity.offers_accepted / activity.offers_sent) * 100) : 0, responseTime: activity.review_count },
+    currentPlan: { ...mockMechanicData.currentPlan, name: packs.data?.active?.name ?? 'Gratuit', price: plan ? plan.price / 100 : 0, features: plan?.features ?? ['Recevoir des demandes', 'Envoyer des offres'] },
+  };
+  const verified = IS_DEMO || !!profile.data?.can_receive_requests;
 
   const menuSections = [
     {
@@ -33,7 +47,7 @@ export const MechanicProfileComplete: React.FC = () => {
       icon: <Shield className="w-5 h-5" />,
       color: 'bg-emerald-100 text-emerald-600',
       items: [
-        { id: 'verification', label: 'Documents de vérification', route: '/mechanic/profile/verification', icon: <FileText className="w-4 h-4" />, badge: '3/5' },
+        { id: 'verification', label: 'Documents de vérification', route: '/mechanic/profile/verification', icon: <FileText className="w-4 h-4" />, badge: IS_DEMO ? '3/5' : undefined },
         { id: 'security', label: 'Sécurité du compte', route: '/mechanic/profile/security', icon: <Shield className="w-4 h-4" /> },
       ],
     },
@@ -44,7 +58,7 @@ export const MechanicProfileComplete: React.FC = () => {
       color: 'bg-purple-100 text-purple-600',
       items: [
         { id: 'stats', label: 'Statistiques', route: '/mechanic/profile/stats', icon: <TrendingUp className="w-4 h-4" /> },
-        { id: 'reviews', label: 'Avis clients', route: '/mechanic/profile/reviews', icon: <Star className="w-4 h-4" />, badge: '4.9' },
+        { id: 'reviews', label: 'Avis clients', route: '/mechanic/profile/reviews', icon: <Star className="w-4 h-4" />, badge: IS_DEMO ? '4.9' : activity.review_count ? String(activity.rating) : undefined },
         { id: 'performance', label: 'Métriques de performance', route: '/mechanic/profile/performance', icon: <BarChart3 className="w-4 h-4" /> },
       ],
     },
@@ -97,9 +111,9 @@ export const MechanicProfileComplete: React.FC = () => {
         <div className="flex items-center gap-4">
           <div className="relative">
             <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl">
-              👨‍🔧
+              {own.data?.avatar ? <img src={API_BASE + own.data.avatar} alt='' className='h-full w-full rounded-full object-cover' /> : '👨‍🔧'}
             </div>
-            <button className="absolute bottom-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg">
+            <button onClick={() => navigate('/mechanic/profile/info')} aria-label="Changer la photo" className="absolute bottom-0 right-0 w-8 h-8 bg-white rounded-full flex items-center justify-center shadow-lg">
               <Camera className="w-4 h-4 text-blue-600" />
             </button>
           </div>
@@ -109,11 +123,11 @@ export const MechanicProfileComplete: React.FC = () => {
             <div className="flex items-center gap-2 mt-2">
               <span className="px-2 py-0.5 bg-white/20 rounded-full text-xs font-medium flex items-center gap-1">
                 <Shield className="w-3 h-3" />
-                Vérifié
+                {verified ? 'Vérifié' : 'En cours de vérification'}
               </span>
               <span className="px-2 py-0.5 bg-white/20 rounded-full text-xs font-medium flex items-center gap-1">
                 <Star className="w-3 h-3 fill-yellow-300" />
-                {mechanicData.stats.averageRating}
+                {mechanicData.stats.averageRating || 'Nouveau'}
               </span>
             </div>
           </div>
@@ -130,8 +144,8 @@ export const MechanicProfileComplete: React.FC = () => {
             <p className="text-[10px] opacity-90">Acceptation</p>
           </div>
           <div className="bg-white/20 backdrop-blur-sm rounded-xl p-2 text-center">
-            <p className="text-lg font-bold">{mechanicData.stats.responseTime}min</p>
-            <p className="text-[10px] opacity-90">Réponse</p>
+            <p className="text-lg font-bold">{mechanicData.stats.responseTime}{IS_DEMO ? 'min' : ''}</p>
+            <p className="text-[10px] opacity-90">{IS_DEMO ? 'Réponse' : 'Avis'}</p>
           </div>
           <div className="bg-white/20 backdrop-blur-sm rounded-xl p-2 text-center">
             <p className="text-lg font-bold">{(mechanicData.wallet.balance / 100).toFixed(0)}</p>
@@ -142,7 +156,7 @@ export const MechanicProfileComplete: React.FC = () => {
 
       {/* Menu Sections */}
       <div className="px-4 py-6 space-y-4">
-        {menuSections.map((section) => (
+        {menuSections.map((x) => ({ ...x, items: x.items.filter((i) => canOpen(i.route)) })).map((section) => (
           <div key={section.id}>
             <div className="flex items-center gap-2 mb-2">
               <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${section.color}`}>
@@ -174,7 +188,7 @@ export const MechanicProfileComplete: React.FC = () => {
         ))}
 
         {/* Current Plan Card */}
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-4 border border-blue-200">
+        {canOpen('/mechanic/plans') && <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-4 border border-blue-200">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Award className="w-5 h-5 text-blue-600" />
@@ -183,7 +197,7 @@ export const MechanicProfileComplete: React.FC = () => {
             <span className="text-sm font-bold text-blue-600">{mechanicData.currentPlan.price} MAD/mois</span>
           </div>
           <div className="space-y-1 mb-3">
-            {mechanicData.currentPlan.features.slice(0, 3).map((feature, i) => (
+            {mechanicData.currentPlan.features.slice(0, 3).map((feature: string, i: number) => (
               <p key={i} className="text-xs text-slate-700 flex items-center gap-2">
                 <span className="text-blue-600">✓</span>
                 {feature}
@@ -196,11 +210,12 @@ export const MechanicProfileComplete: React.FC = () => {
           >
             Gérer mon abonnement
           </button>
-        </div>
+        </div>}
 
         {/* Logout */}
         <button
           onClick={() => {
+            logout();
             navigate('/');
           }}
           className="w-full flex items-center gap-3 px-4 py-3 bg-white rounded-2xl border border-slate-200 text-red-600 hover:bg-red-50 transition-colors"

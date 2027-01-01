@@ -2,12 +2,14 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Gift, Star, Crown, Zap, TrendingUp, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../shared/context';
+import { IS_DEMO } from '../shared/runtime';
+import { PlanCard, usePlanCards } from '../live/plans';
 
 export const SellerPlans: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useApp();
 
-  const sellerPlans = [
+  const plans: PlanCard[] = [
     {
       id: 'basic',
       name: 'Basic',
@@ -63,6 +65,7 @@ export const SellerPlans: React.FC = () => {
       popular: true,
     },
   ];
+  const { cards, rate, currentName, subscribe, error } = usePlanCards(plans, ["Jusqu'à 50 produits", 'Commission 5 %', 'Stock et statistiques']);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -87,26 +90,27 @@ export const SellerPlans: React.FC = () => {
               <Star className="w-5 h-5 text-purple-600" />
               Plan actuel
             </h3>
-            <span className="text-sm font-bold text-purple-600">Basic</span>
+            <span className="text-sm font-bold text-purple-600">{currentName ?? 'Basic'}</span>
           </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Commission</span>
-              <span className="font-medium text-slate-800">5%</span>
+              <span className="font-medium text-slate-800">{rate ?? '5%'}</span>
             </div>
-            <div className="flex items-center justify-between text-sm">
+            {IS_DEMO && <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Produits</span>
               <span className="font-medium text-slate-800">12 / 50</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
+            </div>}
+            {IS_DEMO && <div className="flex items-center justify-between text-sm">
               <span className="text-slate-600">Visibilité</span>
               <span className="font-medium text-slate-800">Standard</span>
-            </div>
+            </div>}
           </div>
         </div>
 
         {/* Plans List */}
-        {sellerPlans.map((plan) => (
+        {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        {cards.map((plan) => (
           <div
             key={plan.id}
             className={`bg-white rounded-2xl border-2 overflow-hidden ${
@@ -134,7 +138,7 @@ export const SellerPlans: React.FC = () => {
                   <h3 className="text-xl font-bold text-slate-800">{plan.name}</h3>
                   <div className="flex items-baseline gap-1">
                     <span className="text-3xl font-bold text-slate-800">{plan.price}</span>
-                    <span className="text-sm text-slate-500">MAD/mois</span>
+                    <span className="text-sm text-slate-500">{IS_DEMO ? 'MAD/mois' : 'MAD / 30 jours'}</span>
                   </div>
                 </div>
               </div>
@@ -149,7 +153,8 @@ export const SellerPlans: React.FC = () => {
               </div>
 
               <button
-                disabled={plan.current}
+                disabled={plan.current || (!IS_DEMO && plan.price === 0)}
+                onClick={() => subscribe(plan)}
                 className={`w-full py-3 rounded-xl font-bold transition-colors ${
                   plan.current
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
@@ -163,7 +168,7 @@ export const SellerPlans: React.FC = () => {
         ))}
 
         {/* Benefits Summary */}
-        <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-2xl p-4 border border-purple-200">
+        {IS_DEMO && <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-2xl p-4 border border-purple-200">
           <h3 className="font-semibold text-slate-800 mb-3 flex items-center gap-2">
             <Gift className="w-5 h-5 text-purple-600" />
             Avantages des plans vendeurs
@@ -186,7 +191,7 @@ export const SellerPlans: React.FC = () => {
               <p className="text-sm text-slate-700">Accédez à des outils de gestion avancés</p>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );
