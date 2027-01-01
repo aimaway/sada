@@ -1,7 +1,7 @@
 """
 API Endpoints pour Seller Portal
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query, UploadFile, File
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List, Optional
@@ -17,13 +17,19 @@ from app.schemas.seller import (
     InventoryMovementCreate, InventoryMovementResponse,
     CategoryCreate, CategoryResponse,
     SalesAnalytics, DashboardStats,
-    ProductReviewCreate, ProductReviewResponse,
-    SellerSettings, SellerSettingsUpdate
+    ProductReviewCreate, ProductReviewResponse
 )
+from app.api.mechstore import restock, settle_delivery
+from app.core.platform import limits_for
 from app.core.rbac import require_role
 from app.core.uploads import save_images
+from app.services.alerts import alert
 
 router = APIRouter()
+
+
+STATUS_LABEL = {"confirmed": "confirmée", "processing": "en préparation", "shipped": "expédiée",
+                "delivered": "livrée", "cancelled": "annulée"}
 
 
 # ============ Dashboard Endpoints ============
@@ -157,6 +163,12 @@ async def create_product(
     if not seller_profile:
         raise HTTPException(status_code=404, detail="Profil vendeur non trouvé")
     
+    limit = limits_for(db, current_user).get("max_products", 50)
+    if db.query(Product).filter(Product.seller_id == seller_profile.id, Product.status != "archived").count() >= limit:
+        raise HTTPException(status_code=402, detail=f"Votre formule permet {limit} produits. Choisissez un pack pour en ajouter.")
+    if not db.get(ProductCategory, product.category_id):
+        raise HTTPException(status_code=422, detail="Catégorie inconnue")
+
     # Vérifier que le SKU est unique
     existing_sku = db.query(Product).filter(Product.sku == product.sku).first()
     if existing_sku:
@@ -174,7 +186,8 @@ async def create_product(
     db_product = Product(
         seller_id=seller_profile.id,
         slug=slug,
-        **product.dict()
+        published_at=datetime.utcnow() if product.status == "active" else None,
+        **product.model_dump(exclude={"is_featured"})  # mise en avant : decision de la plateforme
     )
     
     db.add(db_product)
@@ -226,8 +239,15 @@ async def update_product(
     if not product:
         raise HTTPException(status_code=404, detail="Produit non trouvé")
     
-    for key, value in product_update.dict(exclude_unset=True).items():
+    changes = product_update.model_dump(exclude_unset=True, exclude={"is_featured"})
+    if "category_id" in changes and not db.get(ProductCategory, changes["category_id"]):
+        raise HTTPException(status_code=422, detail="Catégorie inconnue")
+    if changes.get("sku") and db.query(Product).filter(Product.sku == changes["sku"], Product.id != product.id).first():
+        raise HTTPException(status_code=400, detail="SKU déjà utilisé")
+    for key, value in changes.items():
         setattr(product, key, value)
+    if product.status == "active" and not product.published_at:
+        product.published_at = datetime.utcnow()
     
     db.commit()
     db.refresh(product)
@@ -254,7 +274,12 @@ async def delete_product(
     if not product:
         raise HTTPException(status_code=404, detail="Produit non trouvé")
     
-    db.delete(product)
+    if db.query(OrderItem).filter(OrderItem.product_id == product.id).first():
+        product.status = "archived"  # deja commande : garder la trace
+    else:
+        db.query(InventoryMovement).filter(InventoryMovement.product_id == product.id).delete()
+        db.query(ProductImage).filter(ProductImage.product_id == product.id).delete()
+        db.delete(product)
     db.commit()
     
     return {"message": "Produit supprimé avec succès"}
@@ -328,7 +353,7 @@ async def list_orders(
         query = query.filter(Order.status == status)
     
     total = query.count()
-    orders = query.offset((page - 1) * page_size).limit(page_size).all()
+    orders = query.order_by(Order.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     
     return OrderListResponse(
         orders=orders,
@@ -362,9 +387,10 @@ async def get_order(
 
 
 @router.put("/seller/orders/{order_id}/status")
-async def update_order_status(
+def update_order_status(
     order_id: int,
     new_status: str,
+    tasks: BackgroundTasks,
     current_user: User = Depends(require_role("seller")),
     db: Session = Depends(get_db)
 ):
@@ -376,7 +402,7 @@ async def update_order_status(
     order = db.query(Order).filter(
         Order.id == order_id,
         Order.seller_id == seller_profile.id
-    ).first()
+    ).with_for_update().first()
     
     if not order:
         raise HTTPException(status_code=404, detail="Commande non trouvée")
@@ -397,6 +423,8 @@ async def update_order_status(
             detail=f"Transition de statut invalide: {order.status} -> {new_status}"
         )
     
+    if new_status == "cancelled" and order.payment_status == "completed":
+        raise HTTPException(status_code=409, detail="Commande payée : contactez le support pour un remboursement.")
     order.status = new_status
     
     # Mettre à jour les timestamps
@@ -406,8 +434,12 @@ async def update_order_status(
         order.shipped_at = datetime.utcnow()
     elif new_status == "delivered":
         order.delivered_at = datetime.utcnow()
+        settle_delivery(db, order, seller_profile)
     elif new_status == "cancelled":
         order.cancelled_at = datetime.utcnow()
+        restock(db, order, current_user.id)
+    alert(db, tasks, db.get(User, order.customer_id), "order_update", "Votre commande avance",
+          f"Commande {order.order_number} : {STATUS_LABEL[new_status]}.", "/store/orders")
     
     db.commit()
     
@@ -512,20 +544,6 @@ async def list_categories(
     return categories
 
 
-@router.post("/seller/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
-async def create_category(
-    category: CategoryCreate,
-    current_user: User = Depends(require_role("seller")),
-    db: Session = Depends(get_db)
-):
-    """Créer une nouvelle catégorie"""
-    db_category = ProductCategory(**category.dict())
-    db.add(db_category)
-    db.commit()
-    db.refresh(db_category)
-    return db_category
-
-
 # ============ Analytics Endpoints ============
 
 @router.get("/seller/analytics/sales", response_model=SalesAnalytics)
@@ -607,49 +625,3 @@ async def get_sales_analytics(
         revenue_by_product={},  # TODO: Implement
         top_products=top_products
     )
-
-
-# ============ Settings Endpoints ============
-
-@router.get("/seller/settings", response_model=SellerSettings)
-async def get_seller_settings(
-    current_user: User = Depends(require_role("seller")),
-    db: Session = Depends(get_db)
-):
-    """Paramètres du vendeur"""
-    seller_profile = db.query(ProviderProfile).filter(ProviderProfile.user_id == current_user.id).first()
-    if not seller_profile:
-        raise HTTPException(status_code=404, detail="Profil vendeur non trouvé")
-    
-    return SellerSettings(
-        store_name=seller_profile.name,
-        store_description=seller_profile.bio,
-        store_logo=seller_profile.avatar,
-        store_banner=seller_profile.cover,
-        contact_email=current_user.email,
-        contact_phone=current_user.phone,
-        # TODO: Implémenter shipping_preferences, return_policy, notification_preferences
-    )
-
-
-@router.put("/seller/settings")
-async def update_seller_settings(
-    settings: SellerSettingsUpdate,
-    current_user: User = Depends(require_role("seller")),
-    db: Session = Depends(get_db)
-):
-    """Mettre à jour les paramètres du vendeur"""
-    seller_profile = db.query(ProviderProfile).filter(ProviderProfile.user_id == current_user.id).first()
-    if not seller_profile:
-        raise HTTPException(status_code=404, detail="Profil vendeur non trouvé")
-    
-    if settings.store_name:
-        seller_profile.name = settings.store_name
-    if settings.store_description:
-        seller_profile.bio = settings.store_description
-    
-    # TODO: Implémenter les autres paramètres
-    
-    db.commit()
-    
-    return {"message": "Paramètres mis à jour"}

@@ -16,7 +16,7 @@ Regles :
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,12 +24,17 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.core.rbac import get_current_user
 from app.database import get_db
+from app.core.platform import commission_percent
+from app.core.rate_limit import hit
+from app.services.alerts import alert
 from app.models import (
     User, ProviderProfile, Notification, ProductCategory,
     Commission, InventoryMovement, Order, OrderItem, Product, Transaction,
 )
 from app.models.seller import OrderStatus, PaymentStatus, ProductStatus
 from app.models.financial import TransactionStatus, TransactionType
+
+VERIFIED = ("approved", "verified")
 
 router = APIRouter(prefix="/store", tags=["Mechanic Store"])
 
@@ -69,10 +74,13 @@ def list_products(
     db: Session = Depends(get_db),
 ):
     """Catalogue public actif — le mecanicien voit le MEME catalogue que les clients."""
-    query = db.query(Product).filter(Product.status == ProductStatus.ACTIVE)
+    query = (db.query(Product).join(ProviderProfile, ProviderProfile.id == Product.seller_id)
+             .join(User, User.id == ProviderProfile.user_id)
+             .filter(Product.status == ProductStatus.ACTIVE, ProviderProfile.verification_status.in_(VERIFIED),
+                     User.status == "active"))
     if q:
         like = f"%{q}%"
-        query = query.filter((Product.name.like(like)) | (Product.description.like(like)) | (Product.sku.like(like)))
+        query = query.filter((Product.name.ilike(like)) | (Product.description.ilike(like)) | (Product.sku.ilike(like)))
     if category_id:
         query = query.filter(Product.category_id == category_id)
     total = query.count()
@@ -96,6 +104,12 @@ def list_products(
             "seller": _seller_public(p, db),
         })
     return {"items": items, "total": total, "offset": offset, "limit": limit}
+
+
+@router.get("/categories")
+def categories(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(ProductCategory).filter(ProductCategory.is_active.is_(True)).order_by(ProductCategory.display_order)
+    return {"items": [{"id": c.id, "name": c.name} for c in rows]}
 
 
 @router.get("/products/{product_id}")
@@ -212,7 +226,7 @@ def _price_lines(body: CreateOrderBody, db: Session):
             errors.append({"product_id": ln.product_id, "reason": "unavailable"}); continue
         seller = db.query(ProviderProfile).filter(ProviderProfile.id == p.seller_id).first()
         su = db.query(User).filter(User.id == seller.user_id).first() if seller else None
-        if not seller or (su and (su.status or "active") != "active"):
+        if not seller or seller.verification_status not in VERIFIED or not su or su.status != "active":
             errors.append({"product_id": ln.product_id, "reason": "seller_inactive"}); continue
         unit = _effective_unit_price(p)
         avail = int(p.stock_quantity or 0)
@@ -241,7 +255,7 @@ def _shipping_fee(lines) -> int:
 
 
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
-def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_order(body: CreateOrderBody, tasks: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Cree une commande avec prix serveur, snapshots, stock transactionnel.
 
     - confirm=true exige (confirmation explicite avant soumission).
@@ -249,6 +263,7 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
       (evite les doubles soumissions).
     - Un order = un vendeur (panier multi-vendeurs refuse explicitement, pas silencieusement).
     """
+    hit(f"order:{user.id}", 30, 3600)
     if not body.confirm:
         raise HTTPException(status_code=400, detail="La confirmation explicite de la commande est requise (confirm=true).")
 
@@ -303,7 +318,7 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
             subtotal=subtotal, shipping_fee=ship, tax_amount=tax, total=total,
             shipping_address=addr,
             shipping_method=delivery["mode"],
-            payment_method="simulated_checkout",  # dev/demo : paiement SIMULE, jamais reel
+            payment_method="cash",  # regle au vendeur a la livraison ou au retrait
             customer_notes=body.recipient_notes,
         )
         if body.idempotency_key:
@@ -337,18 +352,16 @@ def create_order(body: CreateOrderBody, user: User = Depends(get_current_user), 
 
     seller_user = db.query(User).filter(User.id == db.query(ProviderProfile).filter(ProviderProfile.id == seller_id).first().user_id).first()
     if seller_user:
-        db.add(Notification(user_id=seller_user.id, type="order_new",
-                            title="Nouvelle commande",
-                            body=f"Commande {order.order_number} reçue ({total/100:.2f} MAD).",
-                            link="/seller/orders", data={"order_id": order.id}))
+        alert(db, tasks, seller_user, "order_new", "Nouvelle commande",
+              f"Commande {order.order_number} reçue ({total / 100:.2f} MAD).", "/seller/orders")
         db.commit()
 
     return {
         "ok": True, "order_id": order.id, "order_number": order.order_number,
         "totals": {"subtotal": subtotal, "shipping_fee": ship, "tax_amount": tax, "total": total, "currency": "MAD"},
         "payment_status": "pending",
-        "payment_simulated": True,
-        "note": "Commande créée. Paiement NON effectué : la finalisation dépend du moyen de paiement (simulé en démo).",
+        "payment_simulated": settings.DEMO_MODE and not settings.is_production,
+        "note": "Commande envoyée au vendeur. Vous payez à la livraison ou au retrait.",
     }
 
 
@@ -394,6 +407,49 @@ def my_orders(user: User = Depends(get_current_user), db: Session = Depends(get_
     return {"items": out}
 
 
+def _record_payment(db: Session, o: Order, seller: ProviderProfile) -> Optional[Commission]:
+    """Marque la commande payee et calcule la commission du vendeur, une seule fois."""
+    now = datetime.utcnow()
+    tx = db.query(Transaction).filter(Transaction.reference_type == "order", Transaction.reference_id == o.id,
+                                      Transaction.type == TransactionType.PAYMENT).first()
+    if not tx:
+        tx = Transaction(transaction_id=f"TX-O-{o.id}", type=TransactionType.PAYMENT, from_user_id=o.customer_id,
+                         to_user_id=None, amount=o.total, currency="MAD", fee_amount=0, net_amount=o.total,
+                         status=TransactionStatus.COMPLETED, reference_type="order", reference_id=o.id,
+                         reference_number=o.order_number)
+        db.add(tx)
+        db.flush()
+    o.payment_status, o.paid_at = PaymentStatus.COMPLETED, now
+    rate = commission_percent(db, seller.user_id, settings.COMMISSION_RATE_PERCENT) if seller else None
+    if rate is None or db.query(Commission).filter(Commission.order_id == o.id).first():
+        return None
+    gross = sum(i.total_price for i in db.query(OrderItem).filter(OrderItem.order_id == o.id))  # hors livraison
+    commission = Commission(commission_id=f"CM-O-{o.id}", transaction_id=tx.id, order_id=o.id, provider_id=o.seller_id,
+                            provider_type="seller", gross_amount=gross, commission_rate=float(rate),
+                            commission_amount=(gross * int(round(rate * 100)) + 5000) // 10000,
+                            status="collected", collected_at=now)
+    db.add(commission)
+    return commission
+
+
+def settle_delivery(db: Session, o: Order, seller: ProviderProfile) -> None:
+    """Livree : le vendeur a encaisse en direct, sa commission est due."""
+    commission = _record_payment(db, o, seller)
+    if commission:
+        seller.wallet_balance = (seller.wallet_balance or 0) - commission.commission_amount
+
+
+def restock(db: Session, o: Order, user_id: int) -> None:
+    for i in db.query(OrderItem).filter(OrderItem.order_id == o.id).all():
+        p = db.query(Product).filter(Product.id == i.product_id).with_for_update().first()
+        if p:
+            prev = int(p.stock_quantity or 0)
+            p.stock_quantity = prev + i.quantity
+            db.add(InventoryMovement(product_id=p.id, type="return", quantity=i.quantity, previous_stock=prev,
+                                     new_stock=p.stock_quantity, reference_type="order", reference_id=o.id,
+                                     reason="Annulation commande", performed_by=user_id))
+
+
 class PayBody(BaseModel):
     method: str = "simulated"  # seul 'simulated' est disponible en demo
 
@@ -406,55 +462,17 @@ def pay_order(order_id: int, body: PayBody, user: User = Depends(get_current_use
         raise HTTPException(status_code=403, detail="Checkout simulé réservé à la démo ; production exige le prestataire de paiement.")
     if body.method != "simulated":
         raise HTTPException(status_code=400, detail="Moyen de paiement non disponible.")
-    o = db.query(Order).filter(Order.id == order_id, Order.customer_id == user.id).first()
+    o = db.query(Order).filter(Order.id == order_id, Order.customer_id == user.id).with_for_update().first()
     if not o:
         raise HTTPException(status_code=404, detail="Commande introuvable.")
     cur_pay = o.payment_status.value if hasattr(o.payment_status, "value") else str(o.payment_status)
     if cur_pay in ("completed", "paid"):
         return {"ok": True, "already_paid": True, "payment_status": cur_pay}
 
-    tx_exists = db.query(Transaction).filter(Transaction.reference_type == "order",
-                                             Transaction.reference_id == o.id,
-                                             Transaction.type == TransactionType.PAYMENT).first()
-    now = datetime.utcnow()
-    if not tx_exists:
-        tx = Transaction(
-            transaction_id=f"TX-O-{o.id}",
-            type=TransactionType.PAYMENT,
-            from_user_id=user.id, to_user_id=None,
-            amount=o.total, currency="MAD", fee_amount=0, net_amount=o.total,
-            status=TransactionStatus.COMPLETED,
-            reference_type="order", reference_id=o.id, reference_number=o.order_number,
-        )
-        db.add(tx)
-        db.flush()
-    else:
-        tx = tx_exists
-
-    o.payment_status = PaymentStatus.COMPLETED
-    o.paid_at = now
+    seller_p = db.query(ProviderProfile).filter(ProviderProfile.id == o.seller_id).first()
+    commission = _record_payment(db, o, seller_p)
     o.status = OrderStatus.CONFIRMED
 
-    # Commission vendeur (N'augmente PAS le total acheteur) — idempotente.
-    commission = None
-    rate = settings.COMMISSION_RATE_PERCENT
-    if rate is not None:
-        already = db.query(Commission).filter(Commission.transaction_id == tx.id,
-                                              Commission.order_id == o.id).first()
-        if not already:
-            lines_val = db.query(OrderItem).filter(OrderItem.order_id == o.id).all()
-            gross = sum(i.total_price for i in lines_val)  # base = sous-total produits (hors livraison/taxes)
-            # arrondi au centime le plus proche, entier (pas de float pour les montants finaux)
-            amount = (gross * int(round(rate * 100)) + 5000) // 10000
-            commission = Commission(
-                commission_id=f"CM-O-{o.id}",
-                transaction_id=tx.id, order_id=o.id,
-                provider_id=o.seller_id, provider_type="seller",
-                gross_amount=gross, commission_rate=float(rate),
-                commission_amount=amount, status="collected", collected_at=now,
-            )
-            db.add(commission)
-    seller_p = db.query(ProviderProfile).filter(ProviderProfile.id == o.seller_id).first()
     seller_u = db.query(User).filter(User.id == seller_p.user_id).first() if seller_p else None
     if seller_u:
         db.add(Notification(user_id=seller_u.id, type="order_update",
@@ -481,7 +499,7 @@ def pay_order(order_id: int, body: PayBody, user: User = Depends(get_current_use
 @router.post("/orders/{order_id}/cancel")
 def cancel_order(order_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Annulation autorisee seulement aux etats initiaux ; restitue le stock."""
-    o = db.query(Order).filter(Order.id == order_id, Order.customer_id == user.id).first()
+    o = db.query(Order).filter(Order.id == order_id, Order.customer_id == user.id).with_for_update().first()
     if not o:
         raise HTTPException(status_code=404, detail="Commande introuvable.")
     cur = o.status.value if hasattr(o.status, "value") else str(o.status)
@@ -490,15 +508,7 @@ def cancel_order(order_id: int, user: User = Depends(get_current_user), db: Sess
     if o.payment_status == PaymentStatus.COMPLETED:
         raise HTTPException(status_code=409, detail="Commande déjà payée : contactez le support pour un remboursement.")
     try:
-        for i in db.query(OrderItem).filter(OrderItem.order_id == o.id).all():
-            p = db.query(Product).filter(Product.id == i.product_id).with_for_update().scalar()
-            if p and p.track_inventory:
-                prev = int(p.stock_quantity or 0)
-                p.stock_quantity = prev + i.quantity
-                db.add(InventoryMovement(product_id=p.id, type="return", quantity=i.quantity,
-                                         previous_stock=prev, new_stock=p.stock_quantity,
-                                         reference_type="order", reference_id=o.id,
-                                         reason="Annulation commande", performed_by=user.id))
+        restock(db, o, user.id)
         o.status = OrderStatus.CANCELLED
         o.cancelled_at = datetime.utcnow()
         db.commit()

@@ -33,6 +33,14 @@ def decrypt(token: str) -> str:
     return _box.decrypt(token.encode()).decode()
 
 
+def encrypt_bytes(data: bytes) -> bytes:
+    return _box.encrypt(data)
+
+
+def decrypt_bytes(token: bytes) -> bytes:
+    return _box.decrypt(token)
+
+
 class EncryptedText(TypeDecorator):
     impl = Text
     cache_ok = True

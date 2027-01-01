@@ -51,6 +51,7 @@ from app.models.partnership import (
 )
 
 from app.models.notification import Notification
+from app.models.platform import ExpertMessage, ExpertThread, PackOrder, PlatformSetting  # noqa: F401
 
 
 # Enums
@@ -85,6 +86,7 @@ class PlanAudience(str, enum.Enum):
     CLIENT = "client"
     MECHANIC = "mechanic"
     SELLER = "seller"
+    TUNER = "tuner"
 
 
 # Models
@@ -378,6 +380,7 @@ class Plan(Base):
     name = Column(String(100), nullable=False)
     price = Column(Integer, nullable=False)  # en centimes par mois
     features = Column(JSON, default=[])
+    limits = Column(JSON, nullable=True)  # droits appliques par l'API (app/core/platform.py)
     
     # Status
     status = Column(String(50), default="active")  # active, inactive

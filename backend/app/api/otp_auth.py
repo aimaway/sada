@@ -1,4 +1,4 @@
-"""Connexion par code SMS pour les clients et les mecaniciens."""
+"""Connexion par code SMS pour les clients et les professionnels."""
 import re
 import secrets
 from datetime import datetime, timedelta
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api.twofa import consume_sms_code, issue_sms_code, send_sms
 from app.config import settings
 from app.core.bot_check import require_human
+from app.core.platform import module_on
 from app.core.rate_limit import client_ip, hit
 from app.core.session import session_response
 from app.database import get_db
@@ -19,6 +20,7 @@ from app.models import User, UserRole
 router = APIRouter(prefix="/api/v1/auth/otp", tags=["Connexion SMS"])
 
 PURPOSE = "otp_login"
+ROLE_MODULE = {"seller": "store", "tuner": "tuning"}
 PENDING = "pending_phone"  # compte cree mais numero jamais verifie : aucun acces
 
 
@@ -33,7 +35,7 @@ def normalize_phone(raw: str) -> str:
 
 class OtpRequest(BaseModel):
     phone: str = Field(max_length=25)
-    role: Literal["customer", "mechanic"]
+    role: Literal["customer", "mechanic", "seller", "tuner"]
     captcha_token: Optional[str] = Field(default=None, max_length=2048)
 
 
@@ -45,6 +47,8 @@ class OtpVerify(OtpRequest):
 @router.post("/request")
 def request_code(body: OtpRequest, request: Request, db: Session = Depends(get_db)):
     phone = normalize_phone(body.phone)
+    if body.role in ROLE_MODULE and not module_on(ROLE_MODULE[body.role]):
+        raise HTTPException(status_code=404, detail="Ce service n'est pas ouvert.")
     hit(f"otp-ip:{client_ip(request)}", 60, 3600)
     hit(f"otp-phone:{phone}", 5, 3600)
     require_human(body.captcha_token, client_ip(request))

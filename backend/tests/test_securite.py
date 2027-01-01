@@ -27,6 +27,7 @@ PUBLIC = {
     "/", "/health", "/api/v1/images/{name}",
     "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/otp/request", "/api/v1/auth/otp/verify",
     "/api/v1/providers", "/api/v1/providers/{slug}", "/api/v1/plans", "/api/v1/plans/{slug}", "/api/v1/config",
+    "/api/v1/modules", "/api/v1/packs/cmi/callback", "/api/v1/packs/cmi/return",  # CMI : signature verifiee
 }
 PUBLIC_READ = re.compile(r"/api/v1/(countries|cities|vehicle-types|user-segments|feature-flags)(/|$)")
 
@@ -37,7 +38,7 @@ def test_toute_route_non_publique_exige_une_connexion():
         if not isinstance(r, APIRoute):
             continue
         for method in r.methods - {"HEAD", "OPTIONS"}:
-            if (r.path in PUBLIC and (method == "GET" or "/auth/" in r.path)) or (method == "GET" and PUBLIC_READ.match(r.path)):
+            if (r.path in PUBLIC and (method == "GET" or "/auth/" in r.path or "/cmi/" in r.path)) or (method == "GET" and PUBLIC_READ.match(r.path)):
                 continue
             url = re.sub(r"\{[^}]+\}", "1", r.path)
             code = TestClient(app).request(method, url).status_code
@@ -149,11 +150,10 @@ def test_images_verifiees_et_reencodees(tmp_path, monkeypatch):
 def test_production_exige_tous_les_secrets():
     ok = dict(ENVIRONMENT="production", DEMO_MODE=False, DEBUG=False, SECRET_KEY="k" * 40,
               DATABASE_URL="postgresql://u:p@h/d", CORS_ORIGINS=["https://exemple.ma"],
-              DATA_ENCRYPTION_KEY=Fernet.generate_key().decode(), TURNSTILE_SECRET_KEY="t",
-              TWILIO_ACCOUNT_SID="a", TWILIO_AUTH_TOKEN="b", TWILIO_PHONE_NUMBER="c")
+              DATA_ENCRYPTION_KEY=Fernet.generate_key().decode(), TURNSTILE_SECRET_KEY="t")
     assert Settings(**ok).is_production
     for cle, mauvais in {"DATA_ENCRYPTION_KEY": "", "TURNSTILE_SECRET_KEY": "", "CORS_ORIGINS": ["*"],
-                         "SECRET_KEY": "court", "DEMO_MODE": True, "TWILIO_AUTH_TOKEN": ""}.items():
+                         "SECRET_KEY": "court", "DEMO_MODE": True}.items():
         with pytest.raises(ValidationError):
             Settings(**{**ok, cle: mauvais})
 

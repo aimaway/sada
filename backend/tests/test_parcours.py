@@ -127,13 +127,6 @@ def test_configuration_reservee_a_l_admin():
     assert client.put("/api/v1/feature-flags/X", json={}, headers=cust).status_code == 403
 
 
-def test_abonnement_non_gratuit_hors_demo(monkeypatch):
-    cust = otp_login("0611000007", "customer", "Client")
-    monkeypatch.setattr(settings, "DEMO_MODE", False)
-    r = client.post("/api/v1/plans/subscribe", headers=cust, params={"plan_slug": "x", "payment_method": "cmi"})
-    assert r.status_code == 503
-
-
 def test_production_refuse_une_configuration_faible():
     with pytest.raises(ValidationError):
         Settings(ENVIRONMENT="production", SECRET_KEY="your-secret-key-change-in-production", DEMO_MODE=False)

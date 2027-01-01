@@ -13,10 +13,11 @@ import jwt
 from passlib.context import CryptContext
 
 from app.config import settings
-from app.database import get_db, engine
-from app.models import User, UserRole, ProviderProfile, Job, JobStatus, ServiceRequest, Plan, Subscription
+from app.database import SessionLocal, get_db, engine
+from app.models import User, UserRole, ProviderProfile, Job, JobStatus, ServiceRequest, Plan
 from app.core import http_security
 from app.core.bot_check import require_human
+from app.core.platform import commission_percent, refresh_dependency, require_module, seed_catalog
 from app.core.rate_limit import client_ip, hit
 from app.core.rbac import get_current_user
 from app.core.session import clear_session, decode_token, read_token, session_response
@@ -30,11 +31,14 @@ from app.api import marketplace, ifix_ai
 from app.api import admin as _admin
 # Import 2FA, partnerships et boutique mécanicien
 from app.api import twofa, partnerships, mechstore, customer_dashboard, otp_auth
+from app.api import experts, packs, platform_admin, pro, tuning
 
 # En production, le schema est gere par Alembic (alembic upgrade head).
 from app.database import Base
 if not settings.is_production:
     Base.metadata.create_all(bind=engine)
+    with SessionLocal() as _db:
+        seed_catalog(_db)
 
 # Password hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -50,6 +54,7 @@ app = FastAPI(
     docs_url=None if settings.is_production else "/docs",
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
+    dependencies=[Depends(refresh_dependency)],
 )
 
 # CORS
@@ -658,7 +663,8 @@ def close_job(
     
     # Base = prix accepte par le client au minimum : declarer un montant final
     # plus bas ne reduit pas la commission.
-    commission = max(final_amount, job.agreed_price) * settings.JOB_COMMISSION_PERCENT // 100
+    rate = commission_percent(db, provider.user_id, settings.JOB_COMMISSION_PERCENT)
+    commission = max(final_amount, job.agreed_price) * rate // 100
     provider.wallet_balance = (provider.wallet_balance or 0) - commission
     
     db.commit()
@@ -714,50 +720,6 @@ def get_plan_by_slug(slug: str, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/api/v1/plans/subscribe")
-def subscribe_to_plan(
-    plan_slug: str,
-    payment_method: str,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """S'abonner à un plan (paiement simulé, démo uniquement)"""
-    if not settings.DEMO_MODE or settings.is_production:
-        raise HTTPException(status_code=503, detail="Le paiement en ligne n'est pas encore disponible.")
-    plan = db.query(Plan).filter(Plan.slug == plan_slug).first()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan non trouvé"
-        )
-    
-    # Vérifier que l'utilisateur n'a pas déjà un abonnement actif
-    existing_subscription = db.query(Subscription).filter(
-        Subscription.user_id == current_user.id,
-        Subscription.status == "active"
-    ).first()
-    
-    if existing_subscription:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Vous avez déjà un abonnement actif"
-        )
-    
-    # Créer l'abonnement
-    subscription = Subscription(
-        user_id=current_user.id,
-        plan_id=plan.id,
-        status="active",
-        expires_at=datetime.utcnow() + timedelta(days=30),
-        payment_method=payment_method,
-        last_payment_at=datetime.utcnow()
-    )
-    db.add(subscription)
-    db.commit()
-    
-    return {"message": "Abonnement activé avec succès", "expires_at": subscription.expires_at}
-
-
 # ============ Health Check ============
 
 @app.get("/health")
@@ -772,13 +734,12 @@ def health_check():
 from app.api import global_config as _gc
 app.include_router(_gc.router, prefix="/api/v1", tags=["Global Config"])
 
-# Modules sans ecran public : fermes en production pour reduire la surface d'attaque.
-if not settings.is_production or settings.ENABLE_UNRELEASED_API:
-    app.include_router(seller.router, prefix="/api/v1", tags=["Seller Portal"])
-    app.include_router(ifix_ai.router)
-    app.include_router(tuner.router, prefix="/api/v1", tags=["Tuner Portal"])
-    app.include_router(partnerships.router, prefix="/api/v1", tags=["Partnerships"])
-    app.include_router(mechstore.router, prefix="/api/v1", tags=["Mechanic Store"])
+# Chaque module repond 404 tant que l'admin ne l'a pas ouvert.
+for _name, _router in (("store", seller.router), ("store", mechstore.router), ("tuning", tuner.router),
+                       ("tuning", tuning.router), ("partnerships", partnerships.router)):
+    app.include_router(_router, prefix="/api/v1", dependencies=[Depends(require_module(_name))])
+for _router in (ifix_ai.router, experts.router, packs.router, pro.router, platform_admin.router, platform_admin.public):
+    app.include_router(_router)
 
 app.include_router(marketplace.router)
 app.include_router(_admin.router)

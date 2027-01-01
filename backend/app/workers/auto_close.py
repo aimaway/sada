@@ -5,7 +5,9 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models import Job, JobStatus, ProviderProfile
+from app.api import experts
 from app.config import settings
+from app.core.platform import commission_percent, refresh
 import logging
 
 logger = logging.getLogger(__name__)
@@ -41,15 +43,16 @@ def check_auto_close_jobs():
             job.completed_at = now
             
             # Calculer la commission
-            commission = job.agreed_price * settings.JOB_COMMISSION_PERCENT // 100
-            
             # Débiter le wallet du provider
             provider = db.query(ProviderProfile).filter(
                 ProviderProfile.id == job.provider_id
             ).first()
             
+            commission = 0
             if provider:
-                provider.wallet_balance -= commission
+                rate = commission_percent(db, provider.user_id, settings.JOB_COMMISSION_PERCENT)
+                commission = job.agreed_price * rate // 100
+                provider.wallet_balance = (provider.wallet_balance or 0) - commission
                 
                 # Vérifier si le wallet est suffisant
                 if provider.wallet_balance < provider.min_wallet_balance:
@@ -143,6 +146,13 @@ def run_worker():
     
     while True:
         try:
+            refresh(force=True)  # cles et taux saisis dans la console admin
+            db = SessionLocal()
+            try:
+                experts.sweep(db)
+            finally:
+                db.close()
+
             # Check auto-close
             check_auto_close_jobs()
             

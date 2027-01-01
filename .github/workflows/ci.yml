@@ -50,7 +50,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:ci@localhost:5432/tomobily
         run: |
           alembic upgrade head
-          pytest tests/test_parcours.py tests/test_securite.py
+          pytest tests/test_parcours.py tests/test_securite.py tests/test_modules.py
 
   securite:
     runs-on: ubuntu-latest
@@ -144,9 +144,6 @@ jobs:
           SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
           DATA_ENCRYPTION_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
           TURNSTILE_SECRET_KEY=ci
-          TWILIO_ACCOUNT_SID=ci
-          TWILIO_AUTH_TOKEN=ci
-          TWILIO_PHONE_NUMBER=ci
           EOF
           docker compose --env-file prod.env up -d --build --wait --wait-timeout 180 || true
           for i in $(seq 30); do curl -sfk https://localhost/api/v1/providers && break; sleep 2; done

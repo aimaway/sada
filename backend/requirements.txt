@@ -19,5 +19,4 @@ pillow==13.0.0
 
 requests==2.34.2
 twilio==9.8.8
-openai==1.109.1
 httpx==0.28.1

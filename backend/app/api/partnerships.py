@@ -24,11 +24,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core.platform import active_subscription, limits_for
 from app.core.rbac import get_current_user
 from app.database import get_db
 from app.models import (
     User, ProviderProfile, PartnershipInvitation, PartnershipStatus,
-    Notification, Subscription,
+    Notification,
 )
 
 router = APIRouter(prefix="/partnerships", tags=["Partnerships"])
@@ -51,16 +52,10 @@ def partnership_entitlement(user: User, db: Session) -> dict:
     if settings.DEMO_MODE and settings.ENVIRONMENT != "production":
         return {"allowed": True, "source": "demo_premium",
                 "note": "Accès premium accordé par l'override DÉMO du serveur (non facturé, non production)."}
-    active = (db.query(Subscription)
-              .filter(Subscription.user_id == user.id,
-                      Subscription.status == "active")
-              .first())
-    if active is None:
+    if active_subscription(db, user.id) is None:
         return {"allowed": False, "source": "subscription_required"}
-    expires = getattr(active, "expires_at", None)
-    if expires is not None and expires.replace(tzinfo=None) < datetime.utcnow():
-        return {"allowed": False, "source": "subscription_expired"}
-    return {"allowed": True, "source": "subscription"}
+    allowed = bool(limits_for(db, user).get("partnerships"))
+    return {"allowed": allowed, "source": "subscription" if allowed else "subscription_required"}
 
 
 def _public_provider_payload(p: ProviderProfile, viewer: User, dist_km=None) -> dict:

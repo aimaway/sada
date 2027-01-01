@@ -21,6 +21,7 @@ from app.core.rate_limit import hit
 from app.core.rbac import get_current_user
 from app.core.session import decode_token, read_token
 from app.database import get_db
+from app.services import sms
 from app.models import User, SmsVerificationCode, UserTotpSecret, Notification
 from app.security import (
     decrypt_secret, encrypt_secret, generate_sms_code, generate_totp_secret,
@@ -61,15 +62,8 @@ def send_sms(db: Session, user: User, message: str) -> dict:
     il est renvoyé uniquement quand DEMO_MODE est actif et ENVIRONMENT != production,
     pour permettre les tests E2E (clairement etiquete 'simule').
     """
-    if settings.SMS_PROVIDER == "twilio" and settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN:
-        hit("sms-global", settings.SMS_DAILY_LIMIT, 86400)
-        try:  # pragma: no cover - dépend du réseau
-            from twilio.rest import Client
-            client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
-            client.messages.create(to=user.phone, from_=settings.TWILIO_PHONE_NUMBER, body=message)
-            return {"delivered": True, "adapter": "twilio", "simulated": False}
-        except Exception:
-            return {"delivered": False, "adapter": "twilio", "simulated": False}
+    if sms.ready():
+        return {"delivered": sms.deliver(user.phone, message), "adapter": settings.SMS_PROVIDER, "simulated": False}
     if settings.DEMO_MODE and settings.ENVIRONMENT != "production":
         # On persiste une trace in-app pour que la démo soit testable sans opérateur SMS.
         db.add(Notification(
