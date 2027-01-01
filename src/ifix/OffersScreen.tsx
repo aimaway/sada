@@ -69,7 +69,7 @@ export function OffersScreen({ initialRequestId }: { initialRequestId?: string }
   const aiLinkedCount = liveRequests.filter(r => r.ai_session_id).length;
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-3xl space-y-4 p-4">
       {toast && (
         <div className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 rounded-xl px-4 py-3 text-sm shadow-lg max-w-[90vw] ${toast.kind === 'ok' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}`}>
           {toast.msg}

@@ -199,6 +199,12 @@ def test_get_provider_by_slug():
     )
     
     # Récupérer le provider
+    # Invisible tant que l'admin n'a pas valide le profil
+    assert client.get("/api/v1/providers/test-mechanic-2").status_code == 404
+    db = TestingSessionLocal()
+    db.query(ProviderProfile).filter(ProviderProfile.slug == "test-mechanic-2").update({"verification_status": "approved"})
+    db.commit()
+    db.close()
     response = client.get("/api/v1/providers/test-mechanic-2")
     assert response.status_code == 200
     data = response.json()

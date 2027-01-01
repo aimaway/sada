@@ -71,7 +71,7 @@ export const CustomerPersonalInfo: React.FC = () => {
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
       <button onClick={() => navigate('/customer/profile')} className="text-sm text-slate-500 hover:text-slate-700">← Retour au profil</button>
       <h1 className="text-lg font-bold text-slate-900">Informations personnelles</h1>
-      <p className="text-xs text-slate-500">Ces modifications sont enregistrées sur votre compte (backend), pas seulement localement.</p>
+      <p className="text-xs text-slate-500">Ces modifications sont enregistrées sur votre compte.</p>
 
       {statusMsg && (
         <div className={`text-sm rounded-xl px-4 py-3 ${statusMsg.kind === 'ok' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>{statusMsg.text}</div>

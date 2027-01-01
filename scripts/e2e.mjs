@@ -57,7 +57,7 @@ try {
   await client.waitForURL('**/customer/profile-setup');
   await client.fill('input', 'Salma');
   await client.getByRole('button', { name: 'Commencer' }).click();
-  await client.waitForURL('**/customer/offers');
+  await client.waitForURL('**/customer/home');
   await client.goto(`${BASE}/customer/new-request`);
   await client.getByRole('button', { name: /services/ }).nth(1).click();
   await client.getByRole('button', { name: /frein/i }).first().click();
@@ -126,25 +126,28 @@ try {
   await seller.getByRole('button', { name: 'Envoyer mon inscription' }).click();
   await seller.getByText('Profil en cours de vérification').waitFor();
   await approve('Pièces Atlas');
-  await seller.getByRole('tab', { name: 'Produits' }).click();
-  await seller.getByRole('button', { name: 'Ajouter un produit' }).click();
+  await seller.goto(`${BASE}/seller/products/new`);
   await seller.getByLabel('Nom du produit').fill('Plaquettes Logan');
-  await seller.getByLabel('Référence').fill('PL-1');
+  await seller.getByLabel('SKU').fill('PL-1');
   await seller.getByLabel('Prix (MAD)').fill('250');
-  await seller.getByLabel('Stock').fill('4');
-  await seller.getByRole('button', { name: 'Enregistrer' }).click();
-  await seller.getByText('4 en stock').waitFor();
+  await seller.getByLabel('Stock initial').fill('4');
+  await seller.getByRole('button', { name: 'Enregistrer le produit' }).click();
+  await seller.getByText('Plaquettes Logan').waitFor();
 
-  await client.goto(`${BASE}/store`);
+  await client.goto(`${BASE}/customer/shop`);
   await client.getByRole('button', { name: 'Ajouter' }).click();
   await client.getByRole('button', { name: /Panier/ }).click();
   await client.getByRole('button', { name: 'Passer à la commande' }).click();
   await client.getByText('Retrait chez le vendeur').click();
   await client.getByRole('button', { name: /confirmer|commander/i }).last().click();
   await client.getByText('Commande créée').waitFor();
-  await seller.getByRole('tab', { name: 'Commandes' }).click();
-  for (const step of ['Confirmer', 'Préparer', 'Marquer expédiée', 'Livrée et payée']) await seller.getByRole('button', { name: step }).click();
+  await seller.goto(`${BASE}/seller/orders`);
+  for (const step of ['Confirmer', 'Préparer', 'Expédier']) await seller.getByRole('button', { name: step, exact: true }).click();
+  await seller.getByRole('link', { name: 'Détails' }).click();
+  await seller.getByRole('button', { name: 'Marquer comme livrée et payée' }).click();
   await seller.getByText('Livrée', { exact: true }).waitFor();
+  await seller.goto(`${BASE}/seller/wallet`);
+  await seller.getByText(/Commission, commande|Commission/).first().waitFor();
 
   // Préparateur : prestation, devis accepté, projet terminé
   const tuner = await open();
@@ -156,12 +159,15 @@ try {
   await tuner.getByRole('button', { name: 'Envoyer mon inscription' }).click();
   await tuner.getByText('Profil en cours de vérification').waitFor();
   await approve('Atlas Racing');
-  await tuner.getByRole('tab', { name: 'Prestations' }).click();
-  await tuner.getByRole('button', { name: 'Ajouter une prestation' }).click();
-  await tuner.getByLabel('Prestation', { exact: true }).fill('Ligne inox');
-  await tuner.getByLabel('À partir de (MAD)').fill('3000');
-  await tuner.getByRole('button', { name: 'Enregistrer' }).click();
-  await tuner.getByText('Ligne inox').waitFor();
+  await tuner.goto(`${BASE}/tuner/services`);
+  await tuner.getByRole('button', { name: /Ajouter un nouveau stage/ }).click();
+  await tuner.locator('select').first().selectOption('1');
+  await tuner.getByPlaceholder(/Ex: Stage 1/).fill('Stage 1 Atlas');
+  await tuner.getByPlaceholder(/Décrivez ce que/).fill('Optimisation de base');
+  await tuner.getByPlaceholder(/Ex: 2000/).fill('2000-4000 MAD');
+  await tuner.locator('select').last().selectOption({ index: 1 });
+  await tuner.getByRole('button', { name: 'Ajouter le stage' }).click();
+  await tuner.getByText('Stage 1 Atlas').waitFor();
   await client.goto(`${BASE}/tuning`);
   await client.getByRole('button', { name: 'Demander un devis' }).click();
   await client.getByLabel('Marque').fill('Golf');
@@ -170,23 +176,23 @@ try {
   await client.getByLabel(/Ce que vous voulez/).fill('Une ligne plus discrète');
   await client.getByRole('button', { name: 'Envoyer' }).click();
   await client.getByText('Golf 7 2018').waitFor();
-  await tuner.getByRole('tab', { name: 'Demandes' }).click();
+  await tuner.goto(`${BASE}/tuner/requests`);
   await tuner.getByRole('button', { name: 'Envoyer un devis' }).click();
   await tuner.getByLabel('Titre').fill('Ligne inox complète');
   await tuner.getByLabel('Travaux prévus').fill('Pose et réglage complets');
   await tuner.getByLabel('Prix total (MAD)').fill('3500');
   await tuner.getByRole('button', { name: 'Envoyer', exact: true }).click();
-  await tuner.getByText('Devis envoyé').waitFor();
+  await tuner.getByRole('button', { name: 'Proposer un rendez-vous' }).waitFor();
   await client.goto(`${BASE}/tuning`);
   await client.getByRole('tab', { name: 'Mes projets' }).click();
   await client.getByRole('button', { name: 'Accepter le devis' }).click();
   await client.getByText('En cours').waitFor();
-  await tuner.reload();
-  await tuner.getByLabel('Étape suivante').selectOption('completed');
-  await tuner.getByRole('button', { name: 'Ajouter aux réalisations' }).waitFor();
+  await tuner.goto(`${BASE}/tuner/projects`);
+  await tuner.getByRole('button', { name: /Progression/ }).click();
+  await tuner.getByText('25%').or(tuner.getByText(/En cours|Travaux/)).first().waitFor();
 
   // IFIX, pack payé par virement, puis conversation vocale avec le mécanicien
-  await client.goto(`${BASE}/ifix`);
+  await client.goto(`${BASE}/customer/ifix`);
   await client.getByLabel('Votre voiture').fill('Dacia Logan 2019');
   await client.getByLabel('Votre message').fill("Ma voiture ne démarre pas, j'entends un clic");
   await client.getByRole('button', { name: 'Envoyer' }).click();
@@ -216,12 +222,55 @@ try {
   await client.getByRole('button', { name: 'Terminer' }).click();
   await client.getByText('Cette conversation est terminée').waitFor();
 
-  for (const [p, paths] of [[client, ['/store', '/tuning', '/packs', '/ifix', '/experts', '/notifications']], [pro, ['/store', '/partners', '/packs', '/experts']],
-    [seller, ['/seller', '/partners', '/packs']], [tuner, ['/tuner', '/partners', '/packs']], [admin, ['/admin/platform', '/admin/packs']]]) {
-    for (const path of paths) {
-      await p.goto(BASE + path, { waitUntil: 'networkidle' });
-      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `débordement horizontal sur ${path}`);
+  // Réglages : ce qui est enregistré est relu après rechargement.
+  await pro.goto(`${BASE}/mechanic/profile/pricing`);
+  await pro.waitForResponse((r) => r.url().includes('/me/sections/pricing'));
+  await pro.locator('input[type=number]').first().fill('200');
+  await pro.getByRole('button', { name: 'Sauvegarder' }).click();
+  await pro.waitForURL('**/mechanic/profile');
+  await pro.goto(`${BASE}/mechanic/profile/pricing`);
+  await pro.waitForFunction(() => document.querySelector('input[type=number]')?.value === '200');
+  await pro.goto(`${BASE}/mechanic/wallet`);
+  await pro.getByRole('button', { name: 'Recharger' }).click();
+  await pro.getByText('à régler').waitFor();
+  await admin.goto(`${BASE}/admin/workspace`);
+  await admin.getByRole('button', { name: 'Argent reçu' }).click();
+  await admin.getByText('Aucune demande en attente').waitFor();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await client.goto(`${BASE}/customer/documents-manage`);
+  await client.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await client.getByLabel('Expire le').fill('2099-01-15');
+  await client.locator('input[type=file]').setInputFiles({ name: 'assurance.png', mimeType: 'image/png', buffer: png });
+  await client.getByRole('button', { name: 'Enregistrer' }).click();
+  await client.getByRole('button', { name: 'Voir', exact: true }).click();
+  await client.waitForFunction(() => document.querySelector('[role=dialog] img')?.naturalWidth > 0);
+  await client.goto(`${BASE}/discover`);
+  await client.getByText('Dès 200 MAD').waitFor();
+
+  // Chaque entrée du menu des quatre profils : vraie page, sans erreur ni débordement.
+  const walk = async (p, from) => {
+    await p.goto(BASE + from, { waitUntil: 'networkidle' });
+    await p.getByRole('button', { name: 'Ouvrir le menu' }).click();
+    const names = await p.locator('.fixed nav button').allInnerTexts();
+    await p.getByRole('button', { name: 'Fermer le menu' }).last().click();
+    for (const name of names) {
+      await p.getByRole('button', { name: 'Ouvrir le menu' }).click();
+      await p.locator('.fixed nav').getByRole('button', { name, exact: true }).click();
+      await p.waitForLoadState('networkidle');
+      await p.waitForTimeout(150);
+      const text = await p.innerText('body');
+      assert(!/Bientôt disponible|Page introuvable|NaN|undefined|Invalid Date/.test(text), `${name} : ${text.slice(0, 300)}`);
+      assert.deepEqual(await p.locator('main [role=alert]').allInnerTexts(), [], name);
+      assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `débordement horizontal : ${name}`);
     }
+    return names.length;
+  };
+  assert.deepEqual([await walk(client, '/customer/home'), await walk(pro, '/mechanic/home'), await walk(seller, '/seller/portal'), await walk(tuner, '/tuner/portal')], [24, 22, 13, 15]);
+  for (const path of ['/customer/profile', '/customer/profile/reviews', '/customer/profile/favorites']) await client.goto(BASE + path, { waitUntil: 'networkidle' });
+  for (const path of ['/mechanic/profile', '/mechanic/profile/security', '/mechanic/profile/help']) await pro.goto(BASE + path, { waitUntil: 'networkidle' });
+  for (const path of ['/admin/platform', '/admin/packs', '/admin/workspace']) {
+    await admin.goto(BASE + path, { waitUntil: 'networkidle' });
+    assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `débordement horizontal sur ${path}`);
   }
 
   await client.goto(`${BASE}/customer/offers`);

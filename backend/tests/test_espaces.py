@@ -6,9 +6,11 @@ import pytest
 from PIL import Image
 
 from app.config import settings
+from app.database import get_db
 from tests.test_modules import V, approve, catalogue, client, mechanic, ok, pro, put_setting, wallet  # noqa: F401
 from tests.test_parcours import admin_headers, otp_login, schema  # noqa: F401
 
+override_get_db = get_db  # base reelle de l'application (voir conftest)
 ME = f"{V}/me"
 VOITURE = {"id": "v1", "make": "Dacia", "model": "Logan", "year": 2019, "plate": "12345-A-6", "mileage": 90000, "lastService": None, "next_service_km": 100000}
 
@@ -130,7 +132,10 @@ def test_visibilite_et_disponibilite():
     zone = {"radius": 20, "workingDays": ["Lundi"], "startTime": "08:00", "endTime": "18:00", "breakStart": "12:00", "breakEnd": "13:00",
             "isAvailableNow": False, "acceptsUrgentJobs": True, "acceptsScheduledJobs": True}
     section(m, "area", zone)
-    assert fiche()["is_online"] is False
+    assert fiche()["is_online"] is False and fiche()["hours"]["radius"] == 20
+    zeros = {k: 0 for k in ("hourlyRate", "emergencySurcharge", "weekendSurcharge", "nightSurcharge", "minimumCharge", "travelFee", "travelFeePerKm")}
+    section(m, "pricing", {**zeros, "baseRate": 200, "services": [{"id": "s1", "name": "Vidange", "price": 300, "duration": 45}]})
+    assert fiche()["prices"]["baseRate"] == 200
 
 
 @pytest.mark.parametrize("niveau,code", [(1, 201), (9, 422)])

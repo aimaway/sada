@@ -110,7 +110,7 @@ export const CustomerLanguage: React.FC = () => {
             <div>
               <p className="text-sm font-semibold text-blue-800">À propos des langues</p>
               <p className="text-xs text-blue-700 mt-1">
-                {IS_DEMO ? "La langue sélectionnée sera utilisée pour toute l'interface de l'application." : "Une partie de l'application est traduite en arabe. Le reste s'affiche en français."} 
+                {IS_DEMO ? "La langue sélectionnée sera utilisée pour toute l'interface de l'application." : "Une partie de l'application est traduite en arabe. Le reste s'affiche en français."}{' '}
                 Vous pouvez la modifier à tout moment dans les paramètres.
               </p>
             </div>

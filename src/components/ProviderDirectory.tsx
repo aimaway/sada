@@ -294,6 +294,9 @@ const ProviderCard: React.FC<{ provider: any; onClick: () => void; favorite?: { 
             <span>{provider.jobsCompleted} jobs</span>
           </div>
           <p className="text-sm text-slate-600 line-clamp-2">{provider.bio}</p>
+          {provider.prices?.baseRate > 0 && <p className="mt-1 text-sm font-medium text-slate-800">Dès {provider.prices.baseRate} MAD{provider.prices.hourlyRate > 0 && `, ${provider.prices.hourlyRate} MAD/heure`}</p>}
+          {provider.prices?.services?.length > 0 && <p className="text-xs text-slate-600">{provider.prices.services.slice(0, 3).map((s: any) => `${s.name} : ${s.price} MAD`).join(', ')}</p>}
+          {provider.hours && <p className="text-xs text-slate-500">{provider.hours.workingDays.map((d: string) => d.slice(0, 3)).join(', ')}, {provider.hours.startTime} à {provider.hours.endTime}, {provider.hours.radius} km autour</p>}
           <div className="flex items-center gap-2 mt-2 text-xs text-slate-500">
             <MapPin className="w-3 h-3" />
             <span>{provider.city}</span>

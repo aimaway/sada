@@ -391,6 +391,8 @@ def get_providers(
         query = query.filter(ProviderProfile.rating >= min_rating)
     
     providers = query.offset(skip).limit(limit).all()
+    prices = sections.read_many(db, [p.user_id for p in providers], "pricing")
+    areas = sections.read_many(db, [p.user_id for p in providers], "area")
     
     return [
         {
@@ -407,7 +409,9 @@ def get_providers(
             "city": p.city,
             "is_online": p.is_online,
             "specialties": p.specialties,
-            "response_time": p.response_time
+            "response_time": p.response_time,
+            "prices": {k: prices[p.user_id][k] for k in ("baseRate", "hourlyRate", "services")} if p.user_id in prices else None,
+            "hours": {k: areas[p.user_id][k] for k in ("workingDays", "startTime", "endTime", "radius")} if p.user_id in areas else None,
         }
         for p, v in sections.publicly_visible(db, providers)
     ]

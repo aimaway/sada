@@ -48,7 +48,7 @@ const SCREENS: [RegExp, string, string[], () => React.ReactElement, string?][] =
   [/^\/customer\/ifix$/, 'IFIX AI', ['customer'], IfixScreen],
   [/^\/experts$/, 'Experts', ['customer', 'mechanic'], ExpertsScreen],
   [/^\/experts\/\d+$/, 'Conversation', ['customer', 'mechanic'], ExpertThreadScreen, '/experts'],
-  [/^\/notifications$/, 'Notifications', ALL, Notifications],
+  [/^\/notifications$/, 'Mes alertes', ALL, Notifications],
 ];
 
 /** Écrans des modules, branchés sur l'API. L'API revérifie le rôle et les droits à chaque appel. */
